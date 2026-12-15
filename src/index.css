@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-primary: #09090b;
+  --bg-secondary: #18181b;
+  --bg-elevated: #27272a;
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --border-subtle: #27272a;
+  --accent-primary: #fb7185;
+  --accent-hover: #f43f5e;
+  --status-success: #22c55e;
+  --status-warning: #f59e0b;
+  --status-danger: #ef4444;
+  --scrim-backdrop: rgba(0, 0, 0, 0.72);
+}
+
+[data-theme="light"] {
+  --bg-primary: #ffffff;
+  --bg-secondary: #f4f4f5;
+  --bg-elevated: #ffffff;
+  --text-primary: #09090b;
+  --text-secondary: #71717a;
+  --border-subtle: #e4e4e7;
+  --accent-primary: #e11d48;
+  --accent-hover: #be123c;
+  --status-success: #15803d;
+  --status-warning: #b45309;
+  --status-danger: #dc2626;
+  --scrim-backdrop: rgba(9, 9, 11, 0.56);
+}
+
+[data-surface="media-dark"] {
+  --bg-primary: #000000;
+  --bg-secondary: #121215;
+  --bg-elevated: #1e1e22;
+  --text-primary: #ffffff;
+  --text-secondary: #d4d4d8;
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --accent-primary: #fb7185;
+  --accent-hover: #f43f5e;
+  color: var(--text-primary);
+  background-color: var(--bg-primary);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100dvh;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    font-family:
+      'Inter',
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Roboto,
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    overscroll-behavior-y: contain;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.bottom-nav-height {
+  height: calc(56px + env(safe-area-inset-bottom, 0px));
+}
+
+.main-bottom-pad {
+  padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

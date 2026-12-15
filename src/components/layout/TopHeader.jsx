@@ -1,0 +1,78 @@
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Bell, Compass } from 'lucide-react';
+import { ROUTES } from '../../config/constants.js';
+import { InfinityLogo } from '../ui/InfinityLogo.jsx';
+
+export function TopHeader({
+  title,
+  showBack = false,
+  backFallback = ROUTES.HOME,
+  isMediaSurface = false,
+}) {
+  const navigate = useNavigate();
+
+  const handleBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate(backFallback);
+    }
+  };
+
+  return (
+    <header
+      className={`safe-top sticky top-0 z-30 border-b md:hidden ${
+        isMediaSurface
+          ? 'border-white/10 bg-black/75 text-white backdrop-blur-md'
+          : 'border-[var(--border-subtle)] bg-[var(--bg-primary)]/95 backdrop-blur-md'
+      }`}
+    >
+      <div className="flex h-14 items-center justify-between px-3">
+        <div className="flex items-center gap-2">
+          {showBack ? (
+            <>
+              <button
+                type="button"
+                onClick={handleBack}
+                aria-label="Go back"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full hover:bg-[var(--bg-elevated)]"
+              >
+                <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+              </button>
+              <span className="text-base font-semibold text-[var(--text-primary)]">
+                {title || 'Infinity'}
+              </span>
+            </>
+          ) : (
+            <Link
+              to={ROUTES.HOME}
+              aria-label="Infinity Home"
+              className="inline-flex min-h-[44px] items-center px-1"
+            >
+              <InfinityLogo />
+            </Link>
+          )}
+        </div>
+
+        {!showBack && (
+          <div className="flex items-center gap-1">
+            <Link
+              to={ROUTES.EXPLORE}
+              aria-label="Explore"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
+            >
+              <Compass className="h-5 w-5" aria-hidden="true" />
+            </Link>
+            <Link
+              to={ROUTES.NOTIFICATIONS}
+              aria-label="Notifications"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
+            >
+              <Bell className="h-5 w-5" aria-hidden="true" />
+            </Link>
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}

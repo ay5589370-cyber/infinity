@@ -1,0 +1,289 @@
+# Database Design — Infinity (Supabase PostgreSQL 17)
+
+> **Status:** Synchronized Proposed Schema (Documentation Only — Do NOT execute SQL, create migrations, or modify Supabase remotely).
+> **Target Environments:** Staging Supabase Project (`DEC-09`, pending creation) → Production **`infinity-love`** (`izywmfqcqzxrbuklorgb`, PostgreSQL `17.12.0.002`).
+> **Security Baseline:** Zero-trust client. UI route guards are UX-only. All authorization, privacy, counters, and rate limits are enforced via PostgreSQL RLS, column-level privileges, triggers, `private` schema helpers, and hardened RPCs/Edge Functions.
+
+---
+
+## 1. Required PostgreSQL Extensions
+
+| Extension | Schema | Purpose | Scope |
+| :--- | :--- | :--- | :--- |
+| **`pg_trgm`** | `extensions` | GIN trigram indexes (`gin_trgm_ops`) on `lower(username)`, `lower(full_name)`, and `hashtags.tag` for fast `ILIKE` search. | **MVP (Phase 3/7)** |
+| **`pg_cron`** | `pg_catalog` / `cron` | Scheduled jobs: hourly expired-story cleanup, daily orphan Storage sweep, and `private.rate_limits` pruning. | **MVP (Phase 7+)** |
+| *(Built-in)* | `pg_catalog` | Native `gen_random_uuid()` in PostgreSQL 17; `text` + `UNIQUE (lower(username))` avoids `citext`. | **MVP** |
+
+---
+
+## 2. `SECURITY DEFINER`, `private` Schema & RLS Standards
+
+1. **Non-Exposed `private` Schema:** `private` is excluded from Supabase Data API exposed schemas (`db_schemas`). Grant `USAGE ON SCHEMA private TO authenticated` strictly so RLS policies can evaluate helper functions without exposing `/rest/v1/rpc/private.*`.
+2. **Hardened `SECURITY DEFINER` Template:** Every `SECURITY DEFINER` function uses `SET search_path = ''`, fully qualified references (`public.*`, `private.*`, `auth.uid()`, `pg_catalog.now()`), `ALTER FUNCTION ... OWNER TO postgres;`, `REVOKE ALL ... FROM PUBLIC;`, and explicit `GRANT EXECUTE`.
+3. **Internal Helpers (`private` Schema):**
+   - `private.is_admin(p_uid uuid) -> boolean`
+   - `private.is_active_user(p_uid uuid) -> boolean`
+   - `private.is_blocked_between(p_user_a uuid, p_user_b uuid) -> boolean`
+   - `private.can_view_user_content(p_viewer_id uuid, p_owner_id uuid) -> boolean`
+   - `private.is_conversation_member(p_conversation_id uuid, p_uid uuid) -> boolean`
+   - `private.check_rate_limit(p_uid uuid, p_action text, p_window text, p_limit integer) -> jsonb` (returns `{ allowed, retry_after_seconds }`)
+4. **Universal RLS Standards:** Scope every policy explicitly with `TO authenticated` (never deprecated `auth.role()`); wrap `(select auth.uid())`; pair every `UPDATE` policy with a `SELECT` policy + `USING` and `WITH CHECK`; use `WITH (security_invoker = true)` on any SQL views.
+
+---
+
+## 3. Entity Relationship Overview
+
+```mermaid
+erDiagram
+    AUTH_USERS ||--|| PROFILES : "1:1"
+    AUTH_USERS ||--|| USER_ROLES : "1:1"
+    PROFILES ||--o{ FOLLOWS : "follower/following"
+    PROFILES ||--o{ FOLLOW_REQUESTS : "requester/target"
+    PROFILES ||--o{ BLOCKS : "blocker/blocked"
+    PROFILES ||--o{ MEDIA_PRIVACY_MIGRATIONS : "migrates"
+    PROFILES ||--o{ POSTS : "authors"
+    POSTS ||--o{ POST_MEDIA : "contains"
+    POSTS ||--o{ POST_LIKES : "has"
+    POSTS ||--o{ POST_HASHTAGS : "tagged"
+    PROFILES ||--o{ REELS : "authors"
+    AUDIO_TRACKS ||--o{ REELS : "used_in"
+    REELS ||--o{ REEL_LIKES : "has"
+    REELS ||--o{ REEL_VIEWS : "tracks"
+    REELS ||--o{ REEL_HASHTAGS : "tagged"
+    HASHTAGS ||--o{ POST_HASHTAGS : "linked"
+    HASHTAGS ||--o{ REEL_HASHTAGS : "linked"
+    PROFILES ||--o{ COMMENTS : "writes"
+    COMMENTS ||--o{ COMMENT_LIKES : "has"
+    PROFILES ||--o{ SAVED_POSTS : "saves"
+    PROFILES ||--o{ SAVED_REELS : "saves"
+    PROFILES ||--o{ STORIES : "authors"
+    STORIES ||--o{ STORY_VIEWS : "viewed_by"
+    STORIES ||--o{ STORY_REACTIONS : "reacted_by"
+    CONVERSATIONS ||--o{ CONVERSATION_MEMBERS : "has"
+    CONVERSATIONS ||--o{ MESSAGES : "contains"
+    MESSAGES ||--o{ MESSAGE_REACTIONS : "has"
+    PROFILES ||--o{ NOTIFICATIONS : "receives"
+    PROFILES ||--o{ USER_PUSH_TOKENS : "registers"
+    PROFILES ||--o{ REPORTS : "submits"
+    PROFILES ||--o{ MODERATION_LOGS : "audited"
+```
+
+---
+
+## 4. Detailed Table Definitions (`[MVP]` vs. `[Future]`)
+
+### 4.1 Identity, Roles & Server Rate Limits
+
+#### `public.profiles` `[MVP]`
+- **Columns:**
+  - `id` (`uuid`, PK, FK → `auth.users(id) ON DELETE CASCADE`)
+  - `username` (`text`, NOT NULL, `CHECK (username ~ '^[a-zA-Z0-9._]{3,30}$' AND lower(username) NOT IN ('admin','support','reels','explore','api','settings','messages','profile','create','suspended','unauthorized'))`)
+  - `full_name` (`text`, NOT NULL, default `''`, `CHECK (char_length(full_name) <= 60)`)
+  - `bio` (`text`, NOT NULL, default `''`, `CHECK (char_length(bio) <= 160)`)
+  - `avatar_bucket` (`text`, NOT NULL, default `'avatars'`, `CHECK (avatar_bucket = 'avatars')`)
+  - `avatar_path` (`text`, nullable) — object path inside `avatars`
+  - `website` (`text`, nullable, `CHECK (website IS NULL OR char_length(website) <= 200)`)
+  - `is_private` (`boolean`, NOT NULL, default `false`)
+  - `privacy_sync_status` (`text`, NOT NULL, default `'idle'`, `CHECK (privacy_sync_status IN ('idle','migrating_to_private','migrating_to_public','failed'))`)
+  - `account_status` (`text`, NOT NULL, default `'active'`, `CHECK (account_status IN ('active','suspended','deactivated'))`)
+  - `auth_sync_status` (`text`, NOT NULL, default `'synced'`, `CHECK (auth_sync_status IN ('synced','pending_ban','pending_unban','failed'))`)
+  - `show_activity_status` (`boolean`, NOT NULL, default `true`)
+  - `followers_count`, `following_count`, `posts_count`, `reels_count` (`integer`, NOT NULL, default `0`, `CHECK (>= 0)`)
+  - `is_verified` (`boolean`, NOT NULL, default `false`) *(`[Future]` creator verification)*
+  - `last_seen_at` (`timestamptz`, nullable)
+  - `created_at`, `updated_at` (`timestamptz`, NOT NULL, default `now()`)
+- **Constraints & Indexes:** `UNIQUE (lower(username))`; `idx_profiles_username_trgm` (`USING gin (lower(username) extensions.gin_trgm_ops)`); `idx_profiles_fullname_trgm` (`USING gin (lower(full_name) extensions.gin_trgm_ops)`); `idx_profiles_active_created (created_at DESC) WHERE account_status = 'active'`.
+- **Column Locks & RLS (`TO authenticated`):**
+  - `REVOKE UPDATE ON public.profiles FROM authenticated;`
+  - `GRANT UPDATE (username, full_name, bio, avatar_path, website, is_private, show_activity_status, last_seen_at) ON public.profiles TO authenticated;`
+  - Protected columns (`account_status`, `auth_sync_status`, `privacy_sync_status`, `is_verified`, `*_count`, `avatar_bucket`) modifiable only by triggers / `service_role` / audited RPCs.
+  - `SELECT`: `id = (select auth.uid()) OR (account_status = 'active' AND NOT private.is_blocked_between((select auth.uid()), id)) OR private.is_admin((select auth.uid()))`
+  - `INSERT`: `id = (select auth.uid())`
+  - `UPDATE`: `USING (id = (select auth.uid()) AND account_status = 'active') WITH CHECK (id = (select auth.uid()))`
+  - `DELETE`: Denied directly (`delete-account` Edge Function deletes `auth.users` after Admin demotion guard).
+
+#### `public.user_roles` `[MVP]`
+- **Columns:** `user_id` (`uuid` PK, FK → `auth.users(id) ON DELETE CASCADE`), `role` (`text` NOT NULL default `'user'`, `CHECK (role IN ('user','admin'))`), `assigned_by` (`uuid` FK → `auth.users(id) ON DELETE SET NULL`), `created_at`, `updated_at`.
+- **Indexes:** `idx_user_roles_admin (user_id) WHERE role = 'admin'`.
+- **Security:** `AFTER INSERT ON auth.users` inserts `'user'`. First Admin bootstrapped once out-of-band via SQL Editor/`service_role`. Active Admins must be demoted via `private.admin_demote_admin` (logged in `moderation_logs`) before permanent account deletion.
+- **RLS (`TO authenticated`):** `SELECT` `user_id = (select auth.uid()) OR private.is_admin((select auth.uid()))`. `INSERT/UPDATE/DELETE`: **Denied** (zero client write access).
+
+#### `private.rate_limits` `[MVP — Non-Exposed]`
+- **Purpose:** Concurrency-safe atomic rate-limiting counters (`DEC-10`).
+- **Columns:** `user_id` (`uuid` NOT NULL), `action_key` (`text` NOT NULL), `window_start` (`timestamptz` NOT NULL), `request_count` (`integer` NOT NULL default `1`, `CHECK (request_count >= 1)`).
+- **Primary Key:** `(user_id, action_key, window_start)`.
+- **Cleanup:** Pruned daily for rows older than 48h via `pg_cron`.
+- **Access:** Resides in `private` schema; invoked only by `private.check_rate_limit(...)` (`SET search_path = ''`), returning `retry_after_seconds` when exceeded.
+
+#### `public.media_privacy_migrations` `[MVP]`
+- **Purpose:** Tracks idempotent, retryable `sync-account-media-privacy` runs (`DEC-05`).
+- **Columns:**
+  - `id` (`uuid` PK), `user_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `target_visibility` (`text` NOT NULL `CHECK (target_visibility IN ('private','public'))`), `status` (`text` NOT NULL default `'pending'` `CHECK (status IN ('pending','in_progress','completed','failed'))`), `total_items` (`integer` default `0`), `migrated_items` (`integer` default `0`), `retry_count` (`integer` default `0`), `last_error` (`text` nullable), `started_at` (`timestamptz`), `completed_at` (`timestamptz`), `created_at`, `updated_at`.
+- **Indexes:** `idx_privacy_mig_user_active (user_id, created_at DESC)`.
+- **RLS (`TO authenticated`):** `SELECT`: `user_id = (select auth.uid()) OR private.is_admin((select auth.uid()))`. `INSERT/UPDATE/DELETE`: `service_role` / `sync-account-media-privacy` Edge Function & trigger only.
+
+---
+
+### 4.2 Social Networking & Privacy
+
+#### `public.follows` `[MVP]`
+- **Columns:** `id` (`uuid` PK), `follower_id`, `following_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `created_at` (`timestamptz`).
+- **Constraints & Indexes:** `UNIQUE (follower_id, following_id)`, `CHECK (follower_id <> following_id)`, `idx_follows_following (following_id, created_at DESC)`.
+- **Triggers:** Atomic `following_count` & `followers_count` maintenance (`GREATEST(0, count - 1)`), idempotent `follow` notification, cleanup of stale requests.
+- **RLS (`TO authenticated`):** `SELECT` self or viewable target; `INSERT` active non-blocked user targeting active public profile (`is_private = false`); `DELETE` `follower_id = uid OR following_id = uid`.
+
+#### `public.follow_requests` `[MVP]`
+- **Columns:** `id` (`uuid` PK), `requester_id`, `target_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `status` (`text` NOT NULL default `'pending'`, `CHECK (status IN ('pending','accepted','declined'))`), `created_at`, `updated_at`.
+- **Constraints & Indexes:** `UNIQUE (requester_id, target_id)`, `CHECK (requester_id <> target_id)`, `idx_follow_req_target_pending (target_id, created_at DESC) WHERE status = 'pending'`.
+- **RLS (`TO authenticated`):** `SELECT` requester or target; `INSERT` active non-blocked requester targeting active private profile (no existing follow, rate-limited); **`UPDATE` Denied** (must use `public.respond_follow_request(p_request_id, p_action)`); `DELETE` requester or target.
+
+#### `public.blocks` `[MVP]`
+- **Columns:** `id` (`uuid` PK), `blocker_id`, `blocked_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `created_at`.
+- **Constraints & Indexes:** `UNIQUE (blocker_id, blocked_id)`, `CHECK (blocker_id <> blocked_id)`, `idx_blocks_blocked (blocked_id, blocker_id)`.
+- **Side Effects:** `AFTER INSERT` trigger + `public.block_user` RPC deletes mutual `follows` and `follow_requests` in both directions.
+- **RLS (`TO authenticated`):** `SELECT`/`INSERT`/`DELETE` by `blocker_id = (select auth.uid())` only.
+
+---
+
+### 4.3 Posts, Normalized Media, Reels & Interactions
+
+#### `public.posts` `[MVP]`
+- **Columns:**
+  - `id` (`uuid` PK), `user_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `media_type` (`text` NOT NULL `CHECK (media_type IN ('image','carousel','video'))`), `caption` (`text` NOT NULL default `''` `CHECK (char_length(caption) <= 2200)`), `location` (`text` nullable `CHECK (location IS NULL OR char_length(location) <= 100)`), `client_upload_id` (`uuid` nullable), `likes_count`, `comments_count`, `shares_count` (`integer` NOT NULL default `0` `CHECK (>= 0)`), `comments_disabled` (`boolean` NOT NULL default `false`), `status` (`text` NOT NULL default `'active'` `CHECK (status IN ('active','removed_by_admin','deleted_by_user'))`), `created_at`, `updated_at`.
+- **Constraints & Indexes:** `UNIQUE (user_id, client_upload_id) WHERE client_upload_id IS NOT NULL`; `idx_posts_feed_cursor (created_at DESC, id DESC) WHERE status = 'active'`; `idx_posts_user_cursor (user_id, created_at DESC, id DESC) WHERE status = 'active'`.
+- **Triggers:** Maintains `profiles.posts_count`, `#hashtags` extraction + `usage_count`, and **`@mention` notification extraction** (`posts`, `reels`, `comments`).
+- **Column Locks & RLS (`TO authenticated`):** `GRANT UPDATE (caption, location, comments_disabled)`; `SELECT` active+viewable or Admin; `INSERT` owner+active; `UPDATE` owner+active; `DELETE` denied (use `soft_delete_content`).
+
+#### `public.post_media` `[MVP]`
+- **Columns:**
+  - `id` (`uuid` PK), `post_id` (`uuid` NOT NULL FK → `public.posts(id) ON DELETE CASCADE`), `sort_order` (`smallint` NOT NULL `CHECK (sort_order >= 0 AND sort_order < 5)` — matching **5 photos/carousel `DEC-03`**), `media_type` (`text` NOT NULL `CHECK (media_type IN ('image','video'))`), `storage_bucket` (`text` NOT NULL `CHECK (storage_bucket IN ('public-posts','private-posts'))`), `object_path` (`text` NOT NULL), `thumbnail_bucket` (`text` nullable `CHECK (thumbnail_bucket IS NULL OR thumbnail_bucket IN ('public-thumbnails','private-thumbnails'))`), `thumbnail_path` (`text` nullable), `mime_type` (`text` NOT NULL), `byte_size` (`bigint` NOT NULL `CHECK (byte_size > 0)`), `width` (`integer` nullable `CHECK (width IS NULL OR width > 0)`), `height` (`integer` nullable `CHECK (height IS NULL OR height > 0)`), `duration_seconds` (`numeric(5,2)` nullable), `upload_status` (`text` NOT NULL default `'uploaded'` `CHECK (upload_status IN ('pending','uploaded','failed'))`), `processing_status` (`text` NOT NULL default `'ready'` `CHECK (processing_status IN ('none','processing','ready','failed'))`), `created_at`.
+- **Constraints & Indexes:** `UNIQUE (post_id, sort_order)`, `idx_post_media_post (post_id, sort_order ASC)`.
+- **RLS (`TO authenticated`):** `SELECT` if parent `posts` visible; `INSERT` if caller owns parent `posts` and active.
+
+#### `public.audio_tracks` `[MVP]`
+- **Columns:**
+  - `id` (`uuid` PK), `title` (`text` NOT NULL `CHECK (char_length(title) BETWEEN 1 AND 120)`), `artist` (`text` NOT NULL `CHECK (char_length(artist) BETWEEN 1 AND 120)`), `storage_bucket` (`text` NOT NULL default `'audio-assets'` `CHECK (storage_bucket = 'audio-assets')`), `object_path` (`text` NOT NULL), `cover_path` (`text` nullable), `mime_type` (`text` NOT NULL), `byte_size` (`bigint` NOT NULL `CHECK (byte_size > 0)`), `duration_seconds` (`numeric(5,2)` NOT NULL `CHECK (duration_seconds > 0)`), `license_type` (`text` NOT NULL default `'royalty_free'`), `attribution_text` (`text` nullable `CHECK (attribution_text IS NULL OR char_length(attribution_text) <= 300)`), `usage_count` (`bigint` NOT NULL default `0` `CHECK (usage_count >= 0)`), `is_active` (`boolean` NOT NULL default `true`), `moderation_reason` (`text` nullable), `created_at`, `updated_at`.
+- **Indexes:** `idx_audio_tracks_active (usage_count DESC) WHERE is_active = true`.
+- **RLS (`TO authenticated`):** `SELECT` active or Admin; `INSERT/UPDATE/DELETE` Admin/`service_role` only.
+
+#### `public.reels` `[MVP]`
+- **Columns:**
+  - `id` (`uuid` PK), `user_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `storage_bucket` (`text` NOT NULL `CHECK (storage_bucket IN ('public-reels','private-reels'))`), `object_path` (`text` NOT NULL), `thumbnail_bucket` (`text` NOT NULL `CHECK (thumbnail_bucket IN ('public-thumbnails','private-thumbnails'))`), `thumbnail_path` (`text` NOT NULL), `mime_type` (`text` NOT NULL), `byte_size` (`bigint` NOT NULL `CHECK (byte_size > 0 AND byte_size <= 52428800)`), `width` (`integer` nullable), `height` (`integer` nullable), `duration_seconds` (`numeric(5,2)` NOT NULL `CHECK (duration_seconds > 0 AND duration_seconds <= 180)`), `aspect_ratio` (`text` NOT NULL default `'9:16'`), `caption` (`text` NOT NULL default `''` `CHECK (char_length(caption) <= 2200)`), `audio_track_id` (`uuid` nullable FK → `public.audio_tracks(id) ON DELETE SET NULL`), `audio_title` (`text` NOT NULL default `'Original Audio'`), `edit_metadata` (`jsonb` NOT NULL default `'{}'::jsonb`), `upload_status` (`text` NOT NULL default `'uploaded'` `CHECK (upload_status IN ('pending','uploaded','failed'))`), `processing_status` (`text` NOT NULL default `'ready'` `CHECK (processing_status IN ('none','processing','ready','failed'))`), `error_message` (`text` nullable), `client_upload_id` (`uuid` nullable), `views_count` (`bigint` default `0` `CHECK (>= 0)`), `likes_count`, `comments_count`, `shares_count`, `saves_count` (`integer` default `0` `CHECK (>= 0)`), `comments_disabled` (`boolean` default `false`), `status` (`text` default `'active'` `CHECK (status IN ('active','removed_by_admin','deleted_by_user'))`), `created_at`, `updated_at`.
+- **Constraints & Indexes:** `UNIQUE (user_id, client_upload_id) WHERE client_upload_id IS NOT NULL`; `idx_reels_user_cursor (user_id, created_at DESC, id DESC) WHERE status = 'active'`; `idx_reels_feed_cursor (created_at DESC, id DESC) WHERE status = 'active'`; `idx_reels_trending (views_count DESC, likes_count DESC, created_at DESC, id DESC) WHERE status = 'active'`.
+- **Column Locks, Triggers & RLS (`TO authenticated`):** `GRANT UPDATE (caption, comments_disabled)`; maintains `profiles.reels_count`, `audio_tracks.usage_count`, `#hashtags`, and `@mentions`; enforces daily upload quotas (`20 Reels/day`, `500 MB/day`) via publish RPC/trigger.
+
+#### `public.post_likes` `[MVP]`, `public.reel_likes` `[MVP]`, `public.comment_likes` `[MVP]`, `public.saved_posts` `[MVP]`, `public.saved_reels` `[MVP]`
+- Standard unique-pair junction tables (`UNIQUE (item_id, user_id)`), trigger-maintained counters (`likes_count`, `saves_count`), owner-only bookmark RLS, and visibility-gated interaction RLS (`TO authenticated`).
+
+#### `public.reel_views` `[MVP]`
+- **Columns:** `id` (`uuid` PK), `reel_id` (`uuid` FK → `public.reels(id) ON DELETE CASCADE`), `viewer_id` (`uuid` FK → `public.profiles(id) ON DELETE CASCADE`), `viewed_date` (`date` default `(now() AT TIME ZONE 'UTC')::date`), `created_at`.
+- **Constraints & Indexes:** `UNIQUE (reel_id, viewer_id, viewed_date)`, `idx_reel_views_rate (viewer_id, created_at DESC)`.
+- **Security (`DEC-12`):** Direct `INSERT/UPDATE/DELETE` denied; written solely by `public.record_reel_view(p_reel_id)` RPC, which **excludes creator self-views**, checks `can_view_user_content`, enforces `120/min` atomic rate limit, and increments `reels.views_count` only `IF FOUND`.
+
+#### `public.comments` `[MVP]`
+- **Columns:** `id` PK, `user_id` FK→`profiles`, `target_type` (`'post'|'reel'`), `post_id` FK→`posts`, `reel_id` FK→`reels`, `parent_id` FK→`comments`, `body` (`1..1000` chars), `likes_count >= 0`, `status` (`'active'|'removed_by_admin'|'deleted_by_user'`), `created_at`, `updated_at`.
+- **Integrity (`BEFORE INSERT` Trigger):** Enforces active visible parent post/reel (`comments_disabled = false`), max 1-level replies (`parent.parent_id IS NULL`), `parent.status = 'active'`, matching `(target_type, post_id, reel_id)`, and `30/min` rate limit; `AFTER INSERT` extracts `@mentions`.
+
+---
+
+### 4.4 Hashtags, `@mentions`, Stories, Messaging, Notifications & Admin
+
+#### `public.hashtags` `[MVP]`, `public.post_hashtags` `[MVP]`, `public.reel_hashtags` `[MVP]`
+- Lowercase normalized `tag` (`^[a-z0-9_]{1,50}$`), `idx_hashtags_tag_trgm`, trigger-synced from `posts`/`reels` captions, atomic `usage_count` triggers.
+
+#### `public.stories` `[MVP]`, `public.story_views` `[MVP]`, `public.story_reactions` `[MVP]`, `public.story_highlights` `[Future]`
+- `stories` stores `storage_bucket` (`'stories'`), `object_path`, `thumbnail_path`, `mime_type`, `byte_size`, `duration_seconds`, `upload_status`, `expires_at` (`now() + interval '24 hours'`), `is_archived`, `status`.
+- Normal feeds/RLS filter `status = 'active' AND expires_at > now()`; owner archive visible where `is_archived = true`; hourly `pg_cron` cleans expired unarchived Storage files & rows.
+
+#### `public.conversations` `[MVP]`, `public.conversation_members` `[MVP]`, `public.messages` `[MVP]`, `public.message_reactions` `[MVP]`
+- `conversations`: `is_group`, `direct_key` (`UNIQUE` partial), `last_message_id`, `last_message_at`. Created exclusively by advisory-locked `public.get_or_create_direct_conversation(p_other_user_id)` ensuring 2 distinct active non-blocked members.
+- `conversation_members`: `GRANT UPDATE (is_muted)` only; `unread_count` & `last_read_at` controlled by `messages` trigger and `public.mark_conversation_read(p_conversation_id)`.
+- `messages`: adds **`client_msg_id`** (`UNIQUE (conversation_id, sender_id, client_msg_id) WHERE client_msg_id IS NOT NULL`), **`shared_post_id`** (`uuid` nullable FK → `public.posts(id) ON DELETE SET NULL`), **`shared_reel_id`** (`uuid` nullable FK → `public.reels(id) ON DELETE SET NULL`), `message_type` (`'text'|'image'|'reel_share'|'post_share'|'story_reply'`), attachment metadata (`storage_bucket` `'chat-attachments'`, `object_path`, `mime_type`, `byte_size`, `media_width`, `media_height`), `reply_to_message_id`, `is_deleted`. `BEFORE INSERT` validates `object_path` prefix `conversation_id || '/' || sender_id || '/'`, no mutual block, and `60/min` rate limit. Unsend via `public.unsend_message`.
+- `realtime.messages` RLS locks `conversation:{id}` typing/presence topics to `private.is_conversation_member()`.
+
+#### `public.notifications` `[MVP]` & `public.user_push_tokens` `[MVP Schema / Phase 12 Active]`
+- `notifications`: `dedupe_key` (`UNIQUE (recipient_id, dedupe_key) WHERE dedupe_key IS NOT NULL`), `GRANT UPDATE (is_read)`. Populated by triggers on follows, requests, likes, comments, `@mentions` (extracting valid active non-blocked usernames from captions/comments), and messages.
+- `user_push_tokens`: `id`, `user_id` FK→`profiles`, `token` (`UNIQUE`), `platform` (`'android'|'ios'|'web'`), `device_id`, `is_active`, `created_at`, `updated_at`; owner-only RLS + `public.upsert_push_token`.
+
+#### `public.reports` `[MVP]`, `public.moderation_logs` `[MVP]`, `public.platform_settings` `[MVP]`
+- `reports`: `UNIQUE (reporter_id, target_type, target_id) WHERE status IN ('pending','under_review')`, `10/day` rate limit, polymorphic target-existence `BEFORE INSERT` trigger.
+- `moderation_logs`:
+  - `admin_id` (`uuid`, **nullable**, FK → `public.profiles(id) ON DELETE SET NULL`) — **`DEC-12`**
+  - `actor_snapshot` (`jsonb`, NOT NULL) — immutable `{ "admin_id": "...", "username": "...", "role": "admin" }` captured at insert time so historical audit records remain readable even if an ex-Admin deletes their account!
+  - `action` includes `'demote_admin'`, `'delete_account'`, `'sync_privacy_migration'`, plus user/content/report/setting moderation actions.
+  - Append-only (`REVOKE INSERT, UPDATE, DELETE` + `BEFORE UPDATE OR DELETE` exception trigger).
+- `platform_settings`: seeded with DEC-10 defaults (`max_reel_seconds: 60`, `max_reel_mb: 50`, `max_post_images: 5`, `daily_reel_limit: 20`, `daily_upload_mb_limit: 500`, `rate_limit_comments_per_min: 30`, `rate_limit_reports_per_day: 10`, `rate_limit_messages_per_min: 60`, `rate_limit_reel_views_per_min: 120`).
+
+---
+
+## 5. Table-by-Table RLS Summary Matrix
+
+*(App is auth-gated: `anon` has zero access to `public` tables/RPCs.)*
+
+| Table | Scope | Client `SELECT` | Client `INSERT` | Client `UPDATE` | Client `DELETE` |
+| :--- | :---: | :--- | :--- | :--- | :--- |
+| `profiles` | MVP | Active + not blocked, Self, Admin | Self | Self (profile cols only) | No (`delete-account` EF) |
+| `user_roles` | MVP | Self or Admin | No | No | No |
+| `private.rate_limits` | MVP | No | No | No | No |
+| `media_privacy_migrations` | MVP | Owner or Admin | No (EF/Trigger) | No (EF) | No |
+| `follows` | MVP | Self or viewable target | Active → public profile | No | Follower or Following |
+| `follow_requests` | MVP | Requester or Target | Active → private profile | **No (RPC only)** | Requester or Target |
+| `blocks` | MVP | Blocker only | Blocker only | No | Blocker only |
+| `posts` / `reels` | MVP | Active + viewable, or Admin | Owner + active | Owner (`caption`/`comments_disabled`) | **No (Soft-delete RPC)** |
+| `post_media` | MVP | Parent post visible | Owner of parent post | No | No |
+| `audio_tracks` | MVP | Active or Admin | Admin/`service_role` | Admin/`service_role` | Admin/`service_role` |
+| `post_likes`/`reel_likes`/`comment_likes` | MVP | Parent visible | Self on visible active item | No | Owner |
+| `reel_views` | MVP | Viewer or Admin | **No (RPC only)** | No | No |
+| `comments` | MVP | Active + visible + not blocked, Admin | Self + depth/target trigger | Owner (`body`) | **No (Soft-delete RPC)** |
+| `saved_posts` / `saved_reels` | MVP | Owner only | Self on visible active item | No | Owner only |
+| `hashtags` / `*_hashtags` | MVP | Authenticated / Parent visible | **No (Trigger only)** | No | No |
+| `stories` | MVP | Non-expired viewable, Owner archive, Admin | Owner + active | Owner (`is_archived`) | **No (RPC / Cron)** |
+| `story_views` / `story_reactions` | MVP | Story owner or Self | Self on non-expired viewable | No | Reactor |
+| `conversations` / `conversation_members` | MVP | Member only | **No (RPC only)** | `is_muted` only | No |
+| `messages` | MVP | Member only | Active non-blocked member | **No (`unsend_message` RPC)** | No |
+| `message_reactions` | MVP | Member of conversation | Active member | No | Owner |
+| `notifications` | MVP | Recipient only | **No (Trigger/RPC)** | Recipient (`is_read`) | No |
+| `user_push_tokens` | MVP* | Owner only | Owner / RPC | Owner / RPC | Owner only |
+| `reports` | MVP | Reporter or Admin | Active reporter + valid target | **No (Admin RPC)** | No |
+| `moderation_logs` | MVP | Admin only | **No (Admin RPC)** | **No (Immutable)** | **No (Immutable)** |
+| `platform_settings` | MVP | Authenticated | No | **No (Admin RPC)** | No |
+| `story_highlights` / `items` | **Future** | Deferred | Deferred | Deferred | Deferred |
+
+---
+
+## 6. Storage Bucket & Policy Matrix (Matches `STORAGE_AND_MEDIA_PLAN.md` 1:1)
+
+| Bucket | Public? | Max Size | Allowed MIME Types | Object Path Convention | Signed URL? |
+| :--- | :---: | :---: | :--- | :--- | :---: |
+| **`avatars`** | Yes | 2 MB | `image/jpeg`, `image/png`, `image/webp` | `{user_id}/{uuid}.webp` *(upsert allowed)* | No |
+| **`public-posts`** | Yes | 30 MB | `image/jpeg`, `image/png`, `image/webp`, `video/mp4` | `{user_id}/{post_id}/{uuid}.{ext}` | No |
+| **`public-reels`** | Yes | 50 MB | `video/mp4`, `video/webm` | `{user_id}/{reel_id}/{uuid}.{ext}` | No |
+| **`public-thumbnails`** | Yes | 1 MB | `image/jpeg`, `image/webp` | `{user_id}/{parent_id}_thumb_{uuid}.webp` | No |
+| **`audio-assets`** | Yes | 10 MB | `audio/mpeg`, `audio/mp4`, `audio/aac` | `tracks/{track_id}/{uuid}.{ext}` | No |
+| **`private-posts`** | No | 30 MB | `image/jpeg`, `image/png`, `image/webp`, `video/mp4` | `{user_id}/{post_id}/{uuid}.{ext}` | **Yes (60m)** |
+| **`private-reels`** | No | 50 MB | `video/mp4`, `video/webm` | `{user_id}/{reel_id}/{uuid}.{ext}` | **Yes (60m)** |
+| **`private-thumbnails`** | No | 1 MB | `image/jpeg`, `image/webp` | `{user_id}/{parent_id}_thumb_{uuid}.webp` | **Yes (60m)** |
+| **`stories`** | No | 20 MB | `image/jpeg`, `image/png`, `image/webp`, `video/mp4` | `{user_id}/{story_id}/{uuid}.{ext}` | **Yes (60m)** |
+| **`chat-attachments`** | No | 5 MB | `image/jpeg`, `image/png`, `image/webp` | `{conversation_id}/{user_id}/{uuid}.{ext}` | **Yes (15m)** |
+
+---
+
+## 7. Complete Catalog of Database RPCs
+
+| RPC Function | Security (`SET search_path = ''`) | Caller | Purpose |
+| :--- | :--- | :--- | :--- |
+| `public.respond_follow_request` | `SECURITY DEFINER` | `authenticated` | Atomically accepts/declines follow request, inserts `follows`, sends `follow_accepted` notification. |
+| `public.block_user` | `SECURITY DEFINER` | `authenticated` | Inserts `blocks`, cleans mutual `follows` & `follow_requests`, updates counters. |
+| `public.get_or_create_direct_conversation` | `SECURITY DEFINER` | `authenticated` | Advisory-locked `direct_key` upsert; creates 2 distinct active non-blocked members. |
+| `public.mark_conversation_read` | `SECURITY DEFINER` | `authenticated` | Verifies membership; sets `last_read_at = now()` and `unread_count = 0`. |
+| `public.unsend_message` | `SECURITY DEFINER` | `authenticated` | Verifies sender; tombstones message (`is_deleted = true`), returns `object_path` for cleanup. |
+| `public.record_reel_view` | `SECURITY DEFINER` | `authenticated` | Excludes creator self-views (`DEC-12`), enforces `120/min` rate limit, daily `reel_views` dedup, increments `views_count` if new. |
+| `public.record_content_share` | `SECURITY DEFINER` | `authenticated` | Verifies visibility & rate limit; increments `shares_count` on `posts` or `reels`. |
+| `public.soft_delete_content` | `SECURITY DEFINER` | `authenticated` | Verifies ownership; transitions `status` to `'deleted_by_user'`. |
+| `public.upsert_push_token` | `SECURITY DEFINER` | `authenticated` | Safely binds/rebinds device FCM token to `auth.uid()`. |
+| `public.get_home_feed` | `SECURITY INVOKER` | `authenticated` | Keyset-paginated active posts with `post_media` & viewer interaction flags. |
+| `public.get_reels_feed` | `SECURITY INVOKER` | `authenticated` | Keyset-paginated active Reels (`following` or `trending`) respecting privacy & blocks. |
+| `public.get_story_tray` | `SECURITY INVOKER` | `authenticated` | Active non-expired stories ordered unviewed-first. |
+| `public.get_admin_dashboard_metrics` | `SECURITY DEFINER` | `authenticated` *(asserts `is_admin`)* | Returns platform KPIs strictly after verifying `private.is_admin((select auth.uid()))`. |
+| `private.admin_moderate_action` | `SECURITY DEFINER` | `service_role` only | Atomically applies moderation (`suspend_user`, `remove_*`, `restore_*`, `update_setting`), resolves `reports`, and writes immutable `moderation_logs` with `actor_snapshot`. |
+| `private.admin_demote_admin` | `SECURITY DEFINER` | `service_role` only | Demotes an active Admin to `'user'` before permanent deletion is allowed, writing `moderation_logs` (`'demote_admin'`). |
