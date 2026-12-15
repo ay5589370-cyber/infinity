@@ -1,6 +1,8 @@
+import { useContext } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Bell, Compass } from 'lucide-react';
+import { ArrowLeft, Bell, Compass, Shield } from 'lucide-react';
 import { ROUTES } from '../../config/constants.js';
+import { AuthContext } from '../../core/auth/useAuth.js';
 import { InfinityLogo } from '../ui/InfinityLogo.jsx';
 
 export function TopHeader({
@@ -10,6 +12,7 @@ export function TopHeader({
   isMediaSurface = false,
 }) {
   const navigate = useNavigate();
+  const isAdmin = Boolean(useContext(AuthContext)?.isAdmin);
 
   const handleBack = () => {
     if (window.history.length > 1) {
@@ -56,6 +59,15 @@ export function TopHeader({
 
         {!showBack && (
           <div className="flex items-center gap-1">
+            {isAdmin && (
+              <Link
+                to={ROUTES.ADMIN}
+                aria-label="Admin Console"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--accent-primary)] hover:bg-[var(--bg-secondary)]"
+              >
+                <Shield className="h-5 w-5" aria-hidden="true" />
+              </Link>
+            )}
             <Link
               to={ROUTES.EXPLORE}
               aria-label="Explore"

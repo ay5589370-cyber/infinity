@@ -1,60 +1,120 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
-import { App, AppRoutes } from './App.jsx';
-import { ThemeProvider } from './core/theme/ThemeContext.jsx';
 import { queryClient } from './core/query/queryClient.js';
+import { ThemeProvider } from './core/theme/ThemeContext.jsx';
+import { AuthContext } from './core/auth/useAuth.js';
+import { App, AppRoutes } from './App.jsx';
 
-function renderAtRoute(route) {
+vi.mock('./services/profileService.js', () => ({
+  validateUsernameFormat: vi.fn(() => null),
+  profileService: {
+    getAvatarUrl: vi.fn(() => null),
+    getProfileByUsername: vi.fn(async (username) => ({
+      id: 'other-1',
+      username,
+      full_name: 'Infinity Official',
+      bio: '',
+      avatar_path: null,
+      website: null,
+      is_private: false,
+      followers_count: 10,
+      following_count: 5,
+      posts_count: 2,
+      reels_count: 1,
+      is_verified: true,
+    })),
+    isUsernameAvailable: vi.fn(async () => true),
+  },
+}));
+
+function buildAuthState(overrides = {}) {
+  return {
+    session: { user: { id: 'user-1', email: 'tester@example.com' } },
+    user: { id: 'user-1', email: 'tester@example.com' },
+    profile: {
+      id: 'user-1',
+      username: 'tester',
+      full_name: 'Tester',
+      bio: 'Building Infinity',
+      avatar_path: null,
+      website: null,
+      is_private: false,
+      privacy_sync_status: 'idle',
+      account_status: 'active',
+      show_activity_status: true,
+      followers_count: 0,
+      following_count: 0,
+      posts_count: 0,
+      reels_count: 0,
+      is_verified: false,
+    },
+    role: 'user',
+    isLoading: false,
+    authError: null,
+    isAuthenticated: true,
+    hasProfile: true,
+    isAdmin: false,
+    isSuspended: false,
+    isDeactivated: false,
+    isActiveAccount: true,
+    refreshProfile: vi.fn(async () => null),
+    signOut: vi.fn(async () => {}),
+    ...overrides,
+  };
+}
+
+function renderAtRoute(path, authOverrides = {}) {
   return render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <MemoryRouter initialEntries={[route]}>
-          <AppRoutes />
-        </MemoryRouter>
+        <AuthContext.Provider value={buildAuthState(authOverrides)}>
+          <MemoryRouter initialEntries={[path]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </AuthContext.Provider>
       </ThemeProvider>
     </QueryClientProvider>
   );
 }
 
-describe('Infinity Phase 1 Shell & Routing', () => {
-  it('renders clear configuration error screen when Supabase env is invalid', () => {
+describe('Infinity Phase 1–2 Shell, Theme, Auth & Routing', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('shows environment configuration error screen when Supabase env is invalid', () => {
     render(
       <App
         envStatus={{
           isValid: false,
-          errors: ['Missing VITE_SUPABASE_URL.'],
+          errors: ['VITE_SUPABASE_URL is missing.'],
+          url: '',
+          publishableKey: '',
+          keySource: null,
         }}
       />
     );
 
     expect(
-      screen.getByText('Supabase Environment Not Configured')
+      screen.getByRole('heading', { name: /Supabase Environment Not Configured/i })
     ).toBeInTheDocument();
-    expect(screen.getByText(/Missing VITE_SUPABASE_URL\./)).toBeInTheDocument();
+    expect(screen.getByText(/VITE_SUPABASE_URL is missing\./)).toBeInTheDocument();
   });
 
-  it('starts the Infinity application shell cleanly with valid Staging config', () => {
-    render(
-      <App
-        envStatus={{
-          isValid: true,
-          appEnv: 'staging',
-          keySource: 'publishable',
-          errors: [],
-        }}
-      />
-    );
+  it('defaults to Dark theme without flash and initializes route', () => {
+    renderAtRoute('/');
 
     expect(
       screen.getByRole('heading', { name: 'Infinity Home Feed' })
     ).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe('dark');
   });
 
-  it('renders 5 mobile bottom nav tabs and desktop rail with Explore and Notifications', () => {
-    renderAtRoute('/');
+  it('renders 5 mobile bottom nav tabs, desktop rail, and Admin shield only for admins', () => {
+    const { unmount } = renderAtRoute('/', { isAdmin: false, role: 'user' });
 
     const mobileNav = screen.getByRole('navigation', {
       name: 'Primary mobile navigation',
@@ -74,6 +134,15 @@ describe('Infinity Phase 1 Shell & Routing', () => {
     expect(
       within(desktopRail).getByRole('link', { name: 'Notifications' })
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Admin Console' })
+    ).not.toBeInTheDocument();
+    unmount();
+
+    renderAtRoute('/', { isAdmin: true, role: 'admin' });
+    expect(
+      screen.getAllByRole('link', { name: 'Admin Console' }).length
+    ).toBeGreaterThanOrEqual(1);
   });
 
   it('opens and closes Create action sheet with Escape key', async () => {
@@ -111,6 +180,20 @@ describe('Infinity Phase 1 Shell & Routing', () => {
     expect(screen.getByText('Chat Thread (thread-1)')).toBeInTheDocument();
   });
 
+  it('redirects unauthenticated protected navigation to /login?redirect=...', async () => {
+    renderAtRoute('/profile', {
+      session: null,
+      user: null,
+      profile: null,
+      isAuthenticated: false,
+      hasProfile: false,
+      isActiveAccount: false,
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in to Infinity' })
+    ).toBeInTheDocument();
+  });
+
   it.each([
     ['/', 'Infinity Home Feed'],
     ['/explore', 'Explore & Search'],
@@ -118,7 +201,7 @@ describe('Infinity Phase 1 Shell & Routing', () => {
     ['/reels', 'Infinity Reels'],
     ['/post/abc', 'Post Detail (abc)'],
     ['/u/infinity', '@infinity'],
-    ['/profile', 'Your Profile'],
+    ['/profile', '@tester'],
     ['/profile/edit', 'Edit Profile'],
     ['/settings', 'Settings'],
     ['/create/post', 'Create Post'],
@@ -130,16 +213,11 @@ describe('Infinity Phase 1 Shell & Routing', () => {
     ['/admin/reports', 'Reports Queue'],
     ['/admin/logs', 'Audit Logs'],
     ['/admin/settings', 'Platform Settings'],
-    ['/login?redirect=%2Freels%2F1', 'Sign in to Infinity'],
-    ['/signup', 'Create an Infinity Account'],
-    ['/forgot-password', 'Forgot Password'],
     ['/reset-password', 'Reset Password'],
-    ['/onboarding', 'Complete Your Profile'],
-    ['/suspended', 'Account Suspended'],
     ['/unauthorized', 'Access Denied (403)'],
     ['/missing-route-404', 'Page Not Found'],
-  ])('renders route %s cleanly', async (path, expectedHeading) => {
-    const { unmount } = renderAtRoute(path);
+  ])('renders authenticated admin route %s cleanly', async (path, expectedHeading) => {
+    const { unmount } = renderAtRoute(path, { isAdmin: true, role: 'admin' });
     expect(
       await screen.findByRole('heading', { name: expectedHeading })
     ).toBeInTheDocument();

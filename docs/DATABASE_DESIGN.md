@@ -94,12 +94,14 @@ erDiagram
   - `created_at`, `updated_at` (`timestamptz`, NOT NULL, default `now()`)
 - **Constraints & Indexes:** `UNIQUE (lower(username))`; `idx_profiles_username_trgm` (`USING gin (lower(username) extensions.gin_trgm_ops)`); `idx_profiles_fullname_trgm` (`USING gin (lower(full_name) extensions.gin_trgm_ops)`); `idx_profiles_active_created (created_at DESC) WHERE account_status = 'active'`.
 - **Column Locks & RLS (`TO authenticated`):**
-  - `REVOKE UPDATE ON public.profiles FROM authenticated;`
+  - `REVOKE ALL ON public.profiles FROM PUBLIC, anon, authenticated;`
+  - `GRANT SELECT ON public.profiles TO authenticated;`
+  - `GRANT INSERT (id, username, full_name, bio, avatar_path, website, is_private, show_activity_status) ON public.profiles TO authenticated;`
   - `GRANT UPDATE (username, full_name, bio, avatar_path, website, is_private, show_activity_status, last_seen_at) ON public.profiles TO authenticated;`
   - Protected columns (`account_status`, `auth_sync_status`, `privacy_sync_status`, `is_verified`, `*_count`, `avatar_bucket`) modifiable only by triggers / `service_role` / audited RPCs.
-  - `SELECT`: `id = (select auth.uid()) OR (account_status = 'active' AND NOT private.is_blocked_between((select auth.uid()), id)) OR private.is_admin((select auth.uid()))`
-  - `INSERT`: `id = (select auth.uid())`
-  - `UPDATE`: `USING (id = (select auth.uid()) AND account_status = 'active') WITH CHECK (id = (select auth.uid()))`
+  - `SELECT`: `id = (select auth.uid()) OR (account_status = 'active' AND NOT private.is_blocked_between((select auth.uid()), id)) OR private.is_admin((select auth.uid()))` *(Phase 2 baseline omits `is_blocked_between` until `public.blocks` is added in Phase 3)*
+  - `INSERT`: `id = (select auth.uid())` plus active/zero-counter defaults enforced in `WITH CHECK`
+  - `UPDATE`: `USING (id = (select auth.uid()) AND account_status = 'active') WITH CHECK (id = (select auth.uid()) AND account_status = 'active')`
   - `DELETE`: Denied directly (`delete-account` Edge Function deletes `auth.users` after Admin demotion guard).
 
 #### `public.user_roles` `[MVP]`
@@ -272,6 +274,10 @@ erDiagram
 
 | RPC Function | Security (`SET search_path = ''`) | Caller | Purpose |
 | :--- | :--- | :--- | :--- |
+| `public.is_username_available` | `SECURITY DEFINER` | `authenticated` | Validates username regex/reserved list and checks case-insensitive uniqueness excluding caller (`id <> auth.uid()`). |
+| `public.deactivate_own_account` | `SECURITY DEFINER` | `authenticated` | Sets caller's `profiles.account_status` from `'active'` to `'deactivated'`. |
+| `public.reactivate_own_account` | `SECURITY DEFINER` | `authenticated` | Sets caller's `profiles.account_status` from `'deactivated'` back to `'active'` (suspended accounts denied). |
+| `private.can_upload_avatar` | `SECURITY DEFINER` | `authenticated` *(Storage RLS)* | Allows avatar upload during onboarding (before `profiles` row exists) or for `'active'` users; blocks suspended/deactivated users. |
 | `public.respond_follow_request` | `SECURITY DEFINER` | `authenticated` | Atomically accepts/declines follow request, inserts `follows`, sends `follow_accepted` notification. |
 | `public.block_user` | `SECURITY DEFINER` | `authenticated` | Inserts `blocks`, cleans mutual `follows` & `follow_requests`, updates counters. |
 | `public.get_or_create_direct_conversation` | `SECURITY DEFINER` | `authenticated` | Advisory-locked `direct_key` upsert; creates 2 distinct active non-blocked members. |
