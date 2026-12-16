@@ -235,12 +235,6 @@ export function SettingsPage() {
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
               Only approved followers can see your future posts and reels.
             </p>
-            {profile?.privacy_sync_status &&
-              profile.privacy_sync_status !== 'idle' && (
-                <p className="mt-1 text-[11px] text-[var(--accent-primary)]">
-                  Media privacy sync: {profile.privacy_sync_status}
-                </p>
-              )}
           </div>
           <button
             type="button"

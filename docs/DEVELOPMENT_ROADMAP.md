@@ -59,9 +59,9 @@ flowchart LR
 ### Phase 2: Auth, Profiles, Account Lifecycle & Role Protection `[MVP]`
 - **Scope:** Provision isolated Staging Supabase project (`DEC-09`) before applying migrations. Create `private` schema, `profiles` (`auth_sync_status`, `privacy_sync_status`), `user_roles`, `platform_settings` (`DEC-10` defaults), `auth.users` signup trigger (`'user'` only), column locks, `avatars` bucket upsert policies. Execute one-time out-of-band Admin bootstrap in Staging. Build Auth screens (`/login?redirect=`, `/signup`, `/forgot-password`, `/reset-password`), Onboarding, `/suspended`, and Settings > **Deactivate Account** & **Delete Account** (re-auth + Admin demotion restriction UI).
 - **Dependencies:** Phase 1 + Staging Supabase project setup.
-- **Security Checks:** Direct REST tests verifying signup cannot set `admin`, clients cannot `PATCH` `user_roles` or protected `profiles` columns, `private.*` helpers unreachable via `/rest/v1/rpc/*`, and `avatars` rejects `image/svg+xml` / foreign paths.
+- **Security Checks:** Direct REST tests verifying signup cannot set `admin`, clients cannot `PATCH` `user_roles` or protected `profiles` columns, `authenticated` `SELECT` enforces the 17-column allowlist (blocking `auth_sync_status`, `privacy_sync_status`, `last_seen_at`), `profiles_select_policy` restricts cross-user reads to active callers, `profiles_avatar_path_owner_chk` enforces folder ownership, `private.*` helpers remain unreachable via `/rest/v1/rpc/*`, and `avatars` rejects `image/svg+xml` / foreign paths.
 - **Functional Tests:** Session persistence, password reset, logout cache/channel wipe, `/login?redirect=` return flow, username uniqueness, `/suspended` redirect, Deactivate Account & Admin demotion guard UX.
-- **Completion Criteria:** All auth flows and negative REST checks pass; `get_advisors` clean on Phase 2 tables.
+- **Completion Criteria:** All auth flows and negative REST checks pass; `get_advisors` shows zero critical/high errors on Phase 2 tables (`auth_leaked_password_protection` documented as Accepted Risk — Deferred on Free Plan Staging until Production launch gate).
 - **Deliverables:** Phase 2 migrations, Auth/Onboarding/Account Lifecycle UI, Admin bootstrap runbook.
 
 ### Phase 3: Follow System, Private Account Controls & Blocking `[MVP]`
@@ -131,7 +131,7 @@ flowchart LR
 ### Phase 11: Security, Performance, Migrations, Abuse Testing & Recovery `[MVP]`
 - **Scope:** Complete penetration & RLS/Storage audit across all tables, `private` schema, `realtime.messages`, Edge Functions, and all 10 buckets (`get_advisors`). Burst-test `private.rate_limits` + `retry_after_seconds`. Verify query plans via `EXPLAIN ANALYZE` (`lower(username)` trigram, keyset cursors). Run Playwright E2E + WCAG AA accessibility audit. Execute **Staging → Production (`infinity-love`) migration promotion**, configure Production backup/PITR plan, and test Vercel + SQL rollback procedures.
 - **Dependencies:** Phase 10.
-- **Security Checks:** Zero critical/high `get_advisors` or pen-test findings; zero PII leaked between Staging and Production.
+- **Security Checks:** Zero critical/high `get_advisors` or pen-test findings; zero PII leaked between Staging and Production; Production Launch Security Checklist verified (including enabling `auth_leaked_password_protection` HaveIBeenPwned protection once on a supporting Supabase plan).
 - **Functional Tests:** Full E2E suite, concurrent rate-limit burst suite, accessibility pass, backup restore & rollback drills.
 - **Completion Criteria:** Staging promoted cleanly to `infinity-love`; rollback & backup/recovery drills verified and signed off.
 - **Deliverables:** Security audit report, `EXPLAIN ANALYZE` log, E2E/a11y report, Production promotion & recovery runbook.

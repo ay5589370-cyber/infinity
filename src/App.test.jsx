@@ -42,7 +42,6 @@ function buildAuthState(overrides = {}) {
       avatar_path: null,
       website: null,
       is_private: false,
-      privacy_sync_status: 'idle',
       account_status: 'active',
       show_activity_status: true,
       followers_count: 0,

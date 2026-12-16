@@ -31,7 +31,6 @@ function renderSettings(authOverrides = {}) {
       id: 'u1',
       username: 'tester',
       is_private: false,
-      privacy_sync_status: 'idle',
       show_activity_status: true,
     },
     role: 'user',

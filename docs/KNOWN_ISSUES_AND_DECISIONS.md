@@ -64,6 +64,6 @@ No architectural (`DEC-01`–`DEC-12`) decisions remain open. Only operational e
 | ID | Open Item | Status | Target Phase / Timing |
 | :--- | :--- | :---: | :--- |
 | **OPEN-01** | **Staging Supabase Project Provisioning:** Create the separate Staging Supabase project & link Vercel Preview environment variables when environment setup is authorized. | **OPEN** | Before Phase 2 migrations |
-| **OPEN-02** | **Production Supabase Billing Tier & PITR Selection:** Confirm Supabase Pro / PITR retention window prior to public launch (`DEC-09` subject to plan availability). | **OPEN** | Before Phase 11 launch readiness |
+| **OPEN-02** | **Production Supabase Billing Tier, PITR & Auth Leaked Password Protection:** Confirm Supabase Pro / PITR retention window and enable `auth_leaked_password_protection` (currently **Accepted Risk — Deferred** on Free Plan Staging) prior to Production public launch (`DEC-09`). | **OPEN** | Before Phase 11 launch readiness |
 | **OPEN-03** | **FFmpeg WASM H.264 Build Verification & Android Benchmarks:** Verify exact H.264 encoder availability in chosen `@ffmpeg/ffmpeg` build and benchmark low-RAM Android devices (`DEC-06`). | **OPEN** | Phase 6 |
 | **OPEN-04** | **HostelHub Capacitor Config Inspection:** Review HostelHub's `capacitor.config.*` and Gradle SDK targets as reference when configuring `com.infinitylove.app`. | **OPEN** | Phase 12 |

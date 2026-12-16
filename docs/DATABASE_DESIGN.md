@@ -92,14 +92,14 @@ erDiagram
   - `is_verified` (`boolean`, NOT NULL, default `false`) *(`[Future]` creator verification)*
   - `last_seen_at` (`timestamptz`, nullable)
   - `created_at`, `updated_at` (`timestamptz`, NOT NULL, default `now()`)
-- **Constraints & Indexes:** `UNIQUE (lower(username))`; `idx_profiles_username_trgm` (`USING gin (lower(username) extensions.gin_trgm_ops)`); `idx_profiles_fullname_trgm` (`USING gin (lower(full_name) extensions.gin_trgm_ops)`); `idx_profiles_active_created (created_at DESC) WHERE account_status = 'active'`.
+- **Constraints & Indexes:** `UNIQUE (lower(username))`; `profiles_avatar_path_owner_chk`: `CHECK (avatar_path IS NULL OR avatar_path ~ ('^' || id::text || '/[A-Za-z0-9_-]+[.](jpg|jpeg|png|webp)$'))`; `idx_profiles_username_trgm` (`USING gin (lower(username) extensions.gin_trgm_ops)`); `idx_profiles_fullname_trgm` (`USING gin (lower(full_name) extensions.gin_trgm_ops)`); `idx_profiles_active_created (created_at DESC) WHERE account_status = 'active'`.
 - **Column Locks & RLS (`TO authenticated`):**
   - `REVOKE ALL ON public.profiles FROM PUBLIC, anon, authenticated;`
-  - `GRANT SELECT ON public.profiles TO authenticated;`
+  - `GRANT SELECT (id, username, full_name, bio, avatar_bucket, avatar_path, website, is_private, account_status, show_activity_status, followers_count, following_count, posts_count, reels_count, is_verified, created_at, updated_at) ON public.profiles TO authenticated;` *(17-column allowlist; excludes restricted internal/activity columns `auth_sync_status`, `privacy_sync_status`, and `last_seen_at`, which remain accessible to `service_role` and authorized Admin/Phase 4/8 workflows).*
   - `GRANT INSERT (id, username, full_name, bio, avatar_path, website, is_private, show_activity_status) ON public.profiles TO authenticated;`
   - `GRANT UPDATE (username, full_name, bio, avatar_path, website, is_private, show_activity_status, last_seen_at) ON public.profiles TO authenticated;`
   - Protected columns (`account_status`, `auth_sync_status`, `privacy_sync_status`, `is_verified`, `*_count`, `avatar_bucket`) modifiable only by triggers / `service_role` / audited RPCs.
-  - `SELECT`: `id = (select auth.uid()) OR (account_status = 'active' AND NOT private.is_blocked_between((select auth.uid()), id)) OR private.is_admin((select auth.uid()))` *(Phase 2 baseline omits `is_blocked_between` until `public.blocks` is added in Phase 3)*
+  - `SELECT`: `id = (select auth.uid()) OR (account_status = 'active' AND private.is_active_user((select auth.uid()))) OR private.is_admin((select auth.uid()))` *(Phase 3 adds `AND NOT private.is_blocked_between((select auth.uid()), id)` on the cross-user active branch).*
   - `INSERT`: `id = (select auth.uid())` plus active/zero-counter defaults enforced in `WITH CHECK`
   - `UPDATE`: `USING (id = (select auth.uid()) AND account_status = 'active') WITH CHECK (id = (select auth.uid()) AND account_status = 'active')`
   - `DELETE`: Denied directly (`delete-account` Edge Function deletes `auth.users` after Admin demotion guard).

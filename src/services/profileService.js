@@ -44,14 +44,18 @@ export function validateUsernameFormat(username) {
   return null;
 }
 
+export const SELF_PROFILE_COLUMNS =
+  'id, username, full_name, bio, avatar_bucket, avatar_path, website, is_private, account_status, show_activity_status, followers_count, following_count, posts_count, reels_count, is_verified, created_at, updated_at';
+
+export const PUBLIC_PROFILE_COLUMNS =
+  'id, username, full_name, bio, avatar_bucket, avatar_path, website, is_private, account_status, followers_count, following_count, posts_count, reels_count, is_verified, created_at';
+
 export const profileService = {
   async getMyProfile(userId) {
     const client = assertClient();
     const { data, error } = await client
       .from('profiles')
-      .select(
-        'id, username, full_name, bio, avatar_bucket, avatar_path, website, is_private, privacy_sync_status, account_status, show_activity_status, followers_count, following_count, posts_count, reels_count, is_verified, created_at, updated_at'
-      )
+      .select(SELF_PROFILE_COLUMNS)
       .eq('id', userId)
       .maybeSingle();
     if (error) throw error;
@@ -64,9 +68,7 @@ export const profileService = {
     if (!clean) return null;
     const { data, error } = await client
       .from('profiles')
-      .select(
-        'id, username, full_name, bio, avatar_bucket, avatar_path, website, is_private, account_status, followers_count, following_count, posts_count, reels_count, is_verified, created_at'
-      )
+      .select(PUBLIC_PROFILE_COLUMNS)
       .ilike('username', clean)
       .maybeSingle();
     if (error) throw error;
@@ -104,7 +106,7 @@ export const profileService = {
         bio: bio.trim(),
         avatar_path: avatarPath,
       })
-      .select()
+      .select(SELF_PROFILE_COLUMNS)
       .single();
     if (error) throw error;
     return data;
@@ -133,7 +135,7 @@ export const profileService = {
       .from('profiles')
       .update(allowedPayload)
       .eq('id', userId)
-      .select()
+      .select(SELF_PROFILE_COLUMNS)
       .single();
     if (error) throw error;
     return data;

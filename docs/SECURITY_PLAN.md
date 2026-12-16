@@ -43,8 +43,13 @@ flowchart TB
 
 ## 3. Protected Columns, Counters & Trigger Verification
 
-- **Column-Level Privileges (`REVOKE UPDATE` / `GRANT UPDATE`):**
-  - `profiles`: Client writable: `username, full_name, bio, avatar_path, website, is_private, show_activity_status, last_seen_at`; Protected: `account_status, auth_sync_status, privacy_sync_status, is_verified, avatar_bucket, *_count`.
+- **Column-Level Privileges (`REVOKE`/`GRANT SELECT`, `INSERT`, `UPDATE`):**
+  - `profiles`:
+    - Client readable (`authenticated` 17-column `SELECT` allowlist): `id, username, full_name, bio, avatar_bucket, avatar_path, website, is_private, account_status, show_activity_status, followers_count, following_count, posts_count, reels_count, is_verified, created_at, updated_at`. Restricted (`auth_sync_status`, `privacy_sync_status`, `last_seen_at`) excluded from direct `authenticated` `SELECT` (accessible to `service_role`; Phase 4 reads owner migration state from `public.media_privacy_migrations`).
+    - `profiles_select_policy`: Requires caller to be active (`private.is_active_user((select auth.uid()))`) for cross-user reads while preserving own-row reads (`id = auth.uid()`) and Admin reads (`private.is_admin`).
+    - `avatar_path` Constraint: `profiles_avatar_path_owner_chk` enforces `avatar_path IS NULL OR avatar_path ~ ('^' || id::text || '/[A-Za-z0-9_-]+[.](jpg|jpeg|png|webp)$')`.
+    - Client writable: `INSERT` `(id, username, full_name, bio, avatar_path, website, is_private, show_activity_status)`; `UPDATE` `(username, full_name, bio, avatar_path, website, is_private, show_activity_status, last_seen_at)`; Protected writes: `account_status, auth_sync_status, privacy_sync_status, is_verified, avatar_bucket, *_count`.
+  - **Phase 8 `last_seen_at` Strategy:** Exclude `last_seen_at` from direct `profiles` table `SELECT`; update heartbeats via a throttled self-only RPC (`touch_last_seen`) or ephemeral private Realtime Presence, and serve contact timestamps solely through a `SECURITY DEFINER` (`SET search_path = ''`) RPC enforcing active account status, conversation membership, zero mutual blocks, and mutual `show_activity_status = true`.
   - `posts` / `reels` / `comments`: Client writable: `caption, location, comments_disabled` / `body`; Protected: `status`, storage paths/buckets, `client_upload_id`, all counters.
   - `conversation_members`: Client writable: `is_muted`; Protected: `unread_count, last_read_at`.
   - `messages` / `follow_requests`: `REVOKE UPDATE` completely; mutations run solely through `unsend_message` and `respond_follow_request` RPCs.
@@ -135,3 +140,7 @@ sequenceDiagram
 - **MVP vs. Future Security:**
   - **MVP:** Hybrid 10-bucket Storage, `private` schema helpers, column locks, `private.rate_limits` with `retry_after_seconds`, self-view-excluding `record_reel_view`, suspension Saga, Admin demotion guard + `moderation_logs` retention, Staging/Prod separation.
   - **Future:** Upstash Redis edge rate limiting, signup CAPTCHA/Turnstile, automated NSFW/CSAM webhook scanning, Admin MFA enforcement.
+
+## 9. Production Launch Security Checklist (Pending Promotion Gate)
+
+- **Leaked Password Protection (`auth_leaked_password_protection` — `Accepted Risk — Deferred`):** Currently disabled on Staging because Supabase Free Plan does not include HaveIBeenPwned compromised-password checks. This risk remains **unresolved / accepted for Staging** and **must be enabled in Supabase Auth on a supporting plan prior to Production (`infinity-love`) public launch** (no client/server simulated workarounds).
