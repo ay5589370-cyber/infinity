@@ -28,10 +28,16 @@ import { SuspendedPage } from './features/auth/SuspendedPage.jsx';
 import { ProfilePage } from './features/profile/ProfilePage.jsx';
 import { EditProfilePage } from './features/profile/EditProfilePage.jsx';
 import { SettingsPage } from './features/settings/SettingsPage.jsx';
+import { ExplorePage } from './features/social/pages/ExplorePage.jsx';
+import {
+  FollowersPage,
+  FollowingPage,
+} from './features/social/pages/FollowListPage.jsx';
+import { FollowRequestsPage } from './features/social/pages/FollowRequestsPage.jsx';
+import { BlockedUsersPage } from './features/social/pages/BlockedUsersPage.jsx';
 import {
   ChatThreadPlaceholderPage,
   CreatePlaceholderPage,
-  ExplorePlaceholderPage,
   MessagesInboxPlaceholderPage,
   NotificationsPlaceholderPage,
   PostDetailPlaceholderPage,
@@ -77,7 +83,7 @@ export function AppRoutes() {
         </Route>
 
         <Route element={<AppShell maxWidthClass="max-w-[640px]" />}>
-          <Route path={ROUTES.EXPLORE} element={<ExplorePlaceholderPage />} />
+          <Route path={ROUTES.EXPLORE} element={<ExplorePage />} />
           <Route
             path={ROUTES.NOTIFICATIONS}
             element={<NotificationsPlaceholderPage />}
@@ -115,6 +121,12 @@ export function AppRoutes() {
           }
         >
           <Route path={ROUTES.USER_PROFILE} element={<ProfilePage />} />
+          <Route path={ROUTES.USER_FOLLOWERS} element={<FollowersPage />} />
+          <Route path={ROUTES.USER_FOLLOWING} element={<FollowingPage />} />
+          <Route
+            path={ROUTES.FOLLOW_REQUESTS}
+            element={<FollowRequestsPage />}
+          />
         </Route>
 
         {/* Reels feed (Media Dark surface) */}
@@ -174,6 +186,20 @@ export function AppRoutes() {
           }
         >
           <Route path={ROUTES.SETTINGS} element={<SettingsPage />} />
+        </Route>
+
+        <Route
+          element={
+            <AppShell
+              showBottomNav={false}
+              showBackHeader
+              headerTitle="Blocked Users"
+              backFallback={ROUTES.SETTINGS}
+              maxWidthClass="max-w-[640px]"
+            />
+          }
+        >
+          <Route path={ROUTES.BLOCKED_USERS} element={<BlockedUsersPage />} />
         </Route>
 
         <Route

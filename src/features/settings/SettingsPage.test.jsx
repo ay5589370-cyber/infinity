@@ -141,4 +141,10 @@ describe('SettingsPage lifecycle and preferences', () => {
       expect(authValue.signOut).toHaveBeenCalled();
     });
   });
+
+  it('links to the Blocked Users management screen from Privacy & Activity', () => {
+    renderSettings();
+    const link = screen.getByRole('link', { name: /Blocked Users/i });
+    expect(link).toHaveAttribute('href', '/settings/blocked-users');
+  });
 });

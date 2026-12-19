@@ -128,22 +128,22 @@ erDiagram
 
 ### 4.2 Social Networking & Privacy
 
-#### `public.follows` `[MVP]`
+#### `public.follows` `[MVP — Implemented Phase 3]`
 - **Columns:** `id` (`uuid` PK), `follower_id`, `following_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `created_at` (`timestamptz`).
-- **Constraints & Indexes:** `UNIQUE (follower_id, following_id)`, `CHECK (follower_id <> following_id)`, `idx_follows_following (following_id, created_at DESC)`.
-- **Triggers:** Atomic `following_count` & `followers_count` maintenance (`GREATEST(0, count - 1)`), idempotent `follow` notification, cleanup of stale requests.
-- **RLS (`TO authenticated`):** `SELECT` self or viewable target; `INSERT` active non-blocked user targeting active public profile (`is_private = false`); `DELETE` `follower_id = uid OR following_id = uid`.
+- **Constraints & Indexes:** `UNIQUE (follower_id, following_id)`, `CHECK (follower_id <> following_id)`, `idx_follows_following_cursor (following_id, created_at DESC, id DESC)`, `idx_follows_follower_cursor (follower_id, created_at DESC, id DESC)`.
+- **Triggers:** Atomic `following_count` & `followers_count` maintenance (`trg_follows_sync_counters`, `GREATEST(0, count - 1)`), cleanup of matching pending request on insert (`trg_follows_cleanup_request`). *(Idempotent `follow` notifications arrive in Phase 9.)*
+- **RLS (`TO authenticated`):** `SELECT` active caller, unblocked with both sides, and `(self OR active_admin OR (can_view_user_content(viewer, following_id) AND can_view_user_content(viewer, follower_id)))`; `INSERT` active non-blocked user targeting active public profile (`is_private = false`); `DELETE` `is_active_user` AND `(follower_id = uid OR following_id = uid)`.
 
-#### `public.follow_requests` `[MVP]`
-- **Columns:** `id` (`uuid` PK), `requester_id`, `target_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `status` (`text` NOT NULL default `'pending'`, `CHECK (status IN ('pending','accepted','declined'))`), `created_at`, `updated_at`.
-- **Constraints & Indexes:** `UNIQUE (requester_id, target_id)`, `CHECK (requester_id <> target_id)`, `idx_follow_req_target_pending (target_id, created_at DESC) WHERE status = 'pending'`.
-- **RLS (`TO authenticated`):** `SELECT` requester or target; `INSERT` active non-blocked requester targeting active private profile (no existing follow, rate-limited); **`UPDATE` Denied** (must use `public.respond_follow_request(p_request_id, p_action)`); `DELETE` requester or target.
+#### `public.follow_requests` `[MVP — Implemented Phase 3]`
+- **Columns:** `id` (`uuid` PK), `requester_id`, `target_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `created_at` (`timestamptz`). *(Represents active pending requests only; `respond_follow_request` deletes the row on `'reject'` or deletes + inserts into `follows` atomically on `'accept'`.)*
+- **Constraints & Indexes:** `UNIQUE (requester_id, target_id)`, `CHECK (requester_id <> target_id)`, `idx_follow_requests_target_cursor (target_id, created_at DESC, id DESC)`, `idx_follow_requests_requester_cursor (requester_id, created_at DESC, id DESC)`.
+- **RLS (`TO authenticated`):** `SELECT` / `DELETE` active caller where `(requester_id = uid OR target_id = uid)`; `INSERT` active non-blocked requester targeting active private profile (with no existing `follows` edge); **`UPDATE` Denied** (`authenticated` has `SELECT, INSERT, DELETE` only; accept/reject runs through `public.respond_follow_request(p_request_id, p_action)`).
 
-#### `public.blocks` `[MVP]`
+#### `public.blocks` `[MVP — Implemented Phase 3]`
 - **Columns:** `id` (`uuid` PK), `blocker_id`, `blocked_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `created_at`.
-- **Constraints & Indexes:** `UNIQUE (blocker_id, blocked_id)`, `CHECK (blocker_id <> blocked_id)`, `idx_blocks_blocked (blocked_id, blocker_id)`.
-- **Side Effects:** `AFTER INSERT` trigger + `public.block_user` RPC deletes mutual `follows` and `follow_requests` in both directions.
-- **RLS (`TO authenticated`):** `SELECT`/`INSERT`/`DELETE` by `blocker_id = (select auth.uid())` only.
+- **Constraints & Indexes:** `UNIQUE (blocker_id, blocked_id)`, `CHECK (blocker_id <> blocked_id)`, `idx_blocks_blocker_cursor (blocker_id, created_at DESC, id DESC)`, `idx_blocks_blocked_blocker (blocked_id, blocker_id)`.
+- **Side Effects:** `AFTER INSERT` trigger (`trg_blocks_cleanup_relationships`) + `public.block_user` RPC atomically delete mutual `follows` and `follow_requests` in both directions, syncing follower/following counters.
+- **RLS (`TO authenticated`):** `SELECT`/`INSERT`/`DELETE` by active caller where `blocker_id = (select auth.uid())` only.
 
 ---
 
@@ -278,8 +278,12 @@ erDiagram
 | `public.deactivate_own_account` | `SECURITY DEFINER` | `authenticated` | Sets caller's `profiles.account_status` from `'active'` to `'deactivated'`. |
 | `public.reactivate_own_account` | `SECURITY DEFINER` | `authenticated` | Sets caller's `profiles.account_status` from `'deactivated'` back to `'active'` (suspended accounts denied). |
 | `private.can_upload_avatar` | `SECURITY DEFINER` | `authenticated` *(Storage RLS)* | Allows avatar upload during onboarding (before `profiles` row exists) or for `'active'` users; blocks suspended/deactivated users. |
-| `public.respond_follow_request` | `SECURITY DEFINER` | `authenticated` | Atomically accepts/declines follow request, inserts `follows`, sends `follow_accepted` notification. |
-| `public.block_user` | `SECURITY DEFINER` | `authenticated` | Inserts `blocks`, cleans mutual `follows` & `follow_requests`, updates counters. |
+| `private.is_blocked_between` | `SECURITY DEFINER` | `authenticated` *(RLS only)* | Symmetric block check with unconditional `(select auth.uid())` caller binding and fail-closed `NULL` checks. |
+| `private.can_view_user_content` | `SECURITY DEFINER` | `authenticated` *(RLS only)* | Checks active caller, self/accepted-follow/public-owner visibility, zero mutual blocks, and active-admin branch with `(select auth.uid())` caller binding. |
+| `public.respond_follow_request` | `SECURITY DEFINER` | `authenticated` | Atomically accepts or rejects a pending follow request (`'accept'` / `'reject'`), inserting into `follows` on accept and rolling back cleanly on failure. |
+| `public.block_user` | `SECURITY INVOKER` | `authenticated` | Inserts into `blocks` (`ON CONFLICT DO NOTHING`) for `auth.uid()`; `trg_blocks_cleanup_relationships` removes mutual `follows` & `follow_requests`. |
+| `public.get_my_blocked_users` | `SECURITY DEFINER` | `authenticated` | Keyset-paginated (`p_limit` capped at `30`, paired `(created_at, id)` cursor) blocked-user lookup reading `blocks` + safe profile fields for `auth.uid()`. |
+| `public.search_profiles` | `SECURITY INVOKER` | `authenticated` | Active-user prefix/contains search with escaped `!`/`%`/`_` `LIKE ... ESCAPE '!'` patterns, inheriting `profiles_select_policy` block & status filtering. |
 | `public.get_or_create_direct_conversation` | `SECURITY DEFINER` | `authenticated` | Advisory-locked `direct_key` upsert; creates 2 distinct active non-blocked members. |
 | `public.mark_conversation_read` | `SECURITY DEFINER` | `authenticated` | Verifies membership; sets `last_read_at = now()` and `unread_count = 0`. |
 | `public.unsend_message` | `SECURITY DEFINER` | `authenticated` | Verifies sender; tombstones message (`is_deleted = true`), returns `object_path` for cleanup. |

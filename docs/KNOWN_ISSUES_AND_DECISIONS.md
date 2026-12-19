@@ -63,7 +63,24 @@ No architectural (`DEC-01`–`DEC-12`) decisions remain open. Only operational e
 
 | ID | Open Item | Status | Target Phase / Timing |
 | :--- | :--- | :---: | :--- |
-| **OPEN-01** | **Staging Supabase Project Provisioning:** Create the separate Staging Supabase project & link Vercel Preview environment variables when environment setup is authorized. | **OPEN** | Before Phase 2 migrations |
+| **OPEN-01** | **Staging Supabase Project Provisioning:** Separate Staging project `infinity-staging` (`ddqmuztidkjnbfafmifh`) provisioned, `.env.local` isolated from Production `infinity-love` (`izywmfqcqzxrbuklorgb`), and Phase 2–3 migrations (`9/9`) verified on Staging. *(Vercel Preview env linking remains pending Vercel deployment setup.)* | **RESOLVED (Staging Provisioned)** | Phase 2–3 (Vercel Preview pending deploy) |
 | **OPEN-02** | **Production Supabase Billing Tier, PITR & Auth Leaked Password Protection:** Confirm Supabase Pro / PITR retention window and enable `auth_leaked_password_protection` (currently **Accepted Risk — Deferred** on Free Plan Staging) prior to Production public launch (`DEC-09`). | **OPEN** | Before Phase 11 launch readiness |
 | **OPEN-03** | **FFmpeg WASM H.264 Build Verification & Android Benchmarks:** Verify exact H.264 encoder availability in chosen `@ffmpeg/ffmpeg` build and benchmark low-RAM Android devices (`DEC-06`). | **OPEN** | Phase 6 |
 | **OPEN-04** | **HostelHub Capacitor Config Inspection:** Review HostelHub's `capacitor.config.*` and Gradle SDK targets as reference when configuring `com.infinitylove.app`. | **OPEN** | Phase 12 |
+
+---
+
+## 4. Retained Staging QA Data (`infinity-staging` — `ddqmuztidkjnbfafmifh`)
+
+At the Phase 3 checkpoint, the following non-production QA accounts and residual test rows are intentionally retained on **`infinity-staging` (`ddqmuztidkjnbfafmifh`)** for upcoming phase testing. These rows exist strictly on Staging and **must never be treated as production data**:
+
+- **Staging Profiles (`5` total — all `account_status = 'active'`, `is_private = false`, `role = 'user'`):**
+  - Existing Staging user (untouched): `Amit_prerna` (`63d15d3f-eb55-435e-ac4c-25d3c4673993`)
+  - Retained QA Public A: `qa_public_a` (`637ccd85-80ef-4deb-9971-173295be7784`)
+  - Retained QA Public B: `qa_public_b` (`cc250c3d-4377-4f7b-afd5-d4fee508a0b7`)
+  - Retained QA Private C *(reset to `is_private = false`)*: `qa_private_c` (`cd2fea46-e66c-4d0d-90ce-898a2f06e360`)
+  - Retained QA Suspended D *(restored to `account_status = 'active'`)*: `qa_suspended_d` (`40b02a29-4c12-4f99-a6d6-ecb32f0d9ae2`)
+- **Intentional Remaining QA Relationship Rows:**
+  - `public.follows`: **`1` row** — `id = a5ec1a70-8632-4492-96b6-bfe240b730b1` (`follower_id = cd2fea46-e66c-4d0d-90ce-898a2f06e360` / `qa_private_c` → `following_id = 637ccd85-80ef-4deb-9971-173295be7784` / `qa_public_a`)
+  - `public.follow_requests`: **`1` row** — `id = 1b9dbfb9-e7c9-453d-b648-dd2c2124dfd0` (`requester_id = 637ccd85-80ef-4deb-9971-173295be7784` / `qa_public_a` → `target_id = cd2fea46-e66c-4d0d-90ce-898a2f06e360` / `qa_private_c`)
+  - `public.blocks`: **`0` rows**

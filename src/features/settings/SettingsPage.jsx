@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
+  Ban,
   KeyRound,
   Lock,
   LogOut,
@@ -278,6 +279,26 @@ export function SettingsPage() {
             {profile?.show_activity_status ? 'On' : 'Off'}
           </button>
         </div>
+
+        <Link
+          to={ROUTES.BLOCKED_USERS}
+          className="flex min-h-[44px] items-center justify-between gap-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3 transition hover:border-[var(--accent-primary)]"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Ban className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
+              <span className="text-sm font-medium text-[var(--text-primary)]">
+                Blocked Users
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Review and unblock accounts you have blocked.
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-[var(--accent-primary)]">
+            Manage
+          </span>
+        </Link>
       </section>
 
       {/* Security & Session */}

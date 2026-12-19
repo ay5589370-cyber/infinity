@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   BadgeCheck,
@@ -8,10 +8,15 @@ import {
   Lock,
   Settings,
   Shield,
+  ShieldOff,
+  UserPlus,
 } from 'lucide-react';
 import { ROUTES } from '../../config/constants.js';
 import { useAuth } from '../../core/auth/useAuth.js';
 import { profileService } from '../../services/profileService.js';
+import { ConfirmActionDialog } from '../social/components/ConfirmActionDialog.jsx';
+import { FollowButton } from '../social/components/FollowButton.jsx';
+import { useRelationship } from '../social/hooks/useRelationship.js';
 
 function sanitizeWebsiteUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
@@ -29,6 +34,9 @@ export function ProfilePage({ isOwn = false }) {
   const [loading, setLoading] = useState(!isOwn);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('posts');
+  const [showBlockConfirm, setShowBlockConfirm] = useState(false);
+  const [justBlockedUsername, setJustBlockedUsername] = useState('');
+  const profileReqSeqRef = useRef(0);
 
   const isViewingSelf =
     isOwn ||
@@ -36,28 +44,57 @@ export function ProfilePage({ isOwn = false }) {
       ownProfile?.username &&
       username.trim().toLowerCase() === ownProfile.username.toLowerCase());
 
-  const loadOtherProfile = useCallback(async () => {
-    if (!username || isViewingSelf) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError('');
-    try {
-      const result = await profileService.getProfileByUsername(username);
-      setViewedProfile(result);
-    } catch (err) {
-      setError(err?.message || 'Unable to load profile.');
-    } finally {
-      setLoading(false);
-    }
-  }, [username, isViewingSelf]);
+  const loadOtherProfile = useCallback(
+    async ({ background = false } = {}) => {
+      const seq = ++profileReqSeqRef.current;
+
+      if (!username || isViewingSelf) {
+        setViewedProfile(null);
+        setLoading(false);
+        setError('');
+        return;
+      }
+
+      if (!background) {
+        setViewedProfile(null);
+        setLoading(true);
+        setError('');
+      }
+
+      try {
+        const result = await profileService.getProfileByUsername(username);
+        if (seq !== profileReqSeqRef.current) return;
+        setViewedProfile(result);
+      } catch (err) {
+        if (seq !== profileReqSeqRef.current) return;
+        if (!background) {
+          setError(err?.message || 'Unable to load profile.');
+        }
+      } finally {
+        if (!background && seq === profileReqSeqRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [username, isViewingSelf]
+  );
+
+  const refreshViewedProfile = useCallback(
+    () => loadOtherProfile({ background: true }),
+    [loadOtherProfile]
+  );
 
   useEffect(() => {
+    setJustBlockedUsername('');
+    setShowBlockConfirm(false);
     loadOtherProfile();
   }, [loadOtherProfile]);
 
   const targetProfile = isViewingSelf ? ownProfile : viewedProfile;
+  const relationshipState = useRelationship(
+    isViewingSelf ? null : targetProfile,
+    { onMutated: refreshViewedProfile }
+  );
 
   if (loading) {
     return (
@@ -99,6 +136,33 @@ export function ProfilePage({ isOwn = false }) {
   }
 
   if (!targetProfile) {
+    if (justBlockedUsername) {
+      return (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-8 text-center">
+          <h1 className="text-lg font-bold text-[var(--text-primary)]">
+            You blocked @{justBlockedUsername}
+          </h1>
+          <p className="mt-2 text-sm text-[var(--text-secondary)]">
+            They can no longer find your profile, follow you, or view your content.
+          </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Link
+              to={ROUTES.BLOCKED_USERS}
+              className="inline-flex min-h-[44px] items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 text-xs font-semibold text-[var(--text-primary)]"
+            >
+              Manage Blocked Users
+            </Link>
+            <Link
+              to={ROUTES.EXPLORE}
+              className="inline-flex min-h-[44px] items-center rounded-xl bg-[var(--accent-primary)] px-4 text-xs font-semibold text-white"
+            >
+              Back to Explore
+            </Link>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-8 text-center">
         <h1 className="text-lg font-bold text-[var(--text-primary)]">
@@ -111,7 +175,14 @@ export function ProfilePage({ isOwn = false }) {
     );
   }
 
-  const avatarUrl = profileService.getAvatarUrl(targetProfile.avatar_path);
+  const avatarUrl = profileService.getAvatarUrl(
+    targetProfile.avatar_path,
+    targetProfile.avatar_bucket
+  );
+  const canViewSocialLists =
+    isViewingSelf ||
+    !targetProfile.is_private ||
+    relationshipState.relationship.isFollowing;
   const safeWebsite = sanitizeWebsiteUrl(targetProfile.website);
   const initials = (
     targetProfile.full_name ||
@@ -152,7 +223,7 @@ export function ProfilePage({ isOwn = false }) {
             </div>
 
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="truncate text-lg font-bold text-[var(--text-primary)] sm:text-xl">
                   @{targetProfile.username}
                 </h1>
@@ -167,6 +238,11 @@ export function ProfilePage({ isOwn = false }) {
                     className="h-4 w-4 shrink-0 text-[var(--text-secondary)]"
                     aria-label="Private account"
                   />
+                )}
+                {!isViewingSelf && relationshipState.relationship.isFollowedBy && (
+                  <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                    Follows you
+                  </span>
                 )}
               </div>
               {targetProfile.full_name && (
@@ -191,22 +267,50 @@ export function ProfilePage({ isOwn = false }) {
                 </p>
                 <p className="text-xs text-[var(--text-secondary)]">Reels</p>
               </div>
-              <div>
-                <p className="text-base font-bold text-[var(--text-primary)]">
-                  {targetProfile.followers_count ?? 0}
-                </p>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Followers
-                </p>
-              </div>
-              <div>
-                <p className="text-base font-bold text-[var(--text-primary)]">
-                  {targetProfile.following_count ?? 0}
-                </p>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Following
-                </p>
-              </div>
+              {canViewSocialLists ? (
+                <Link
+                  to={`/u/${encodeURIComponent(targetProfile.username)}/followers`}
+                  className="rounded-lg transition hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
+                >
+                  <p className="text-base font-bold text-[var(--text-primary)]">
+                    {targetProfile.followers_count ?? 0}
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Followers
+                  </p>
+                </Link>
+              ) : (
+                <div>
+                  <p className="text-base font-bold text-[var(--text-primary)]">
+                    {targetProfile.followers_count ?? 0}
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Followers
+                  </p>
+                </div>
+              )}
+              {canViewSocialLists ? (
+                <Link
+                  to={`/u/${encodeURIComponent(targetProfile.username)}/following`}
+                  className="rounded-lg transition hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]"
+                >
+                  <p className="text-base font-bold text-[var(--text-primary)]">
+                    {targetProfile.following_count ?? 0}
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Following
+                  </p>
+                </Link>
+              ) : (
+                <div>
+                  <p className="text-base font-bold text-[var(--text-primary)]">
+                    {targetProfile.following_count ?? 0}
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Following
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -236,6 +340,41 @@ export function ProfilePage({ isOwn = false }) {
           </div>
         )}
 
+        {!isViewingSelf && relationshipState.relationship.hasIncomingRequest && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-3">
+            <p className="text-xs font-medium text-[var(--text-primary)]">
+              @{targetProfile.username} wants to follow you
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={relationshipState.isSubmitting}
+                onClick={() => relationshipState.respondIncoming('accept')}
+                className="min-h-[44px] rounded-xl bg-[var(--accent-primary)] px-3.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-60"
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                disabled={relationshipState.isSubmitting}
+                onClick={() => relationshipState.respondIncoming('reject')}
+                className="min-h-[44px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-60"
+              >
+                Reject
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!isViewingSelf && relationshipState.error && (
+          <div
+            role="alert"
+            className="mt-4 rounded-xl border border-[var(--status-danger)]/40 bg-[var(--status-danger)]/10 px-4 py-2.5 text-xs text-[var(--status-danger)]"
+          >
+            {relationshipState.error}
+          </div>
+        )}
+
         <div className="mt-5 flex flex-wrap gap-2">
           {isViewingSelf ? (
             <>
@@ -244,6 +383,13 @@ export function ProfilePage({ isOwn = false }) {
                 className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)] sm:flex-initial"
               >
                 Edit Profile
+              </Link>
+              <Link
+                to={ROUTES.FOLLOW_REQUESTS}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
+              >
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                <span>Follow Requests</span>
               </Link>
               <Link
                 to={ROUTES.SETTINGS}
@@ -263,10 +409,23 @@ export function ProfilePage({ isOwn = false }) {
               )}
             </>
           ) : (
-            <p className="text-xs text-[var(--text-secondary)]">
-              Follow, follow-request, and block controls will be activated in
-              Phase 3.
-            </p>
+            <>
+              <FollowButton
+                targetProfile={targetProfile}
+                relationshipState={relationshipState}
+              />
+              {!relationshipState.relationship.isBlockedByMe && (
+                <button
+                  type="button"
+                  disabled={relationshipState.isSubmitting}
+                  onClick={() => setShowBlockConfirm(true)}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--status-danger)] hover:text-[var(--status-danger)] disabled:opacity-60"
+                >
+                  <ShieldOff className="h-4 w-4" aria-hidden="true" />
+                  <span>Block</span>
+                </button>
+              )}
+            </>
           )}
         </div>
       </section>
@@ -302,14 +461,45 @@ export function ProfilePage({ isOwn = false }) {
         </div>
 
         <div className="p-8 text-center">
-          <p className="text-sm font-medium text-[var(--text-primary)]">
-            No {activeTab} yet
-          </p>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Photo posts and Reels publishing arrive in Phases 4 and 5.
-          </p>
+          {!canViewSocialLists ? (
+            <>
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                This Account Is Private
+              </p>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                Follow @{targetProfile.username} to see their posts and reels.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                No {activeTab} yet
+              </p>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                Photo posts and Reels publishing arrive in Phases 4 and 5.
+              </p>
+            </>
+          )}
         </div>
       </section>
+
+      <ConfirmActionDialog
+        open={showBlockConfirm}
+        title={`Block @${targetProfile.username}?`}
+        description="They will be removed from your followers, you will unfollow them, and they won't be able to view your profile."
+        confirmLabel="Block"
+        confirmTone="danger"
+        isBusy={relationshipState.isSubmitting}
+        onCancel={() => setShowBlockConfirm(false)}
+        onConfirm={async () => {
+          const blockedUsername = targetProfile.username;
+          const ok = await relationshipState.block();
+          setShowBlockConfirm(false);
+          if (ok) {
+            setJustBlockedUsername(blockedUsername);
+          }
+        }}
+      />
     </div>
   );
 }

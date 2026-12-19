@@ -31,15 +31,19 @@ Fixed bottom bar (`height: calc(56px + env(safe-area-inset-bottom))`) with **exa
 | `/forgot-password` / `/reset-password` | Password Recovery | Guest / Recovery | AuthMinimal | Hidden | Hidden |
 | `/onboarding` | Profile Onboarding | Auth, `!hasProfile` | AuthMinimal | Hidden | Hidden |
 | `/` | Home Feed + Stories | Auth + Profile | MainShell | **Visible** | **Visible** |
-| `/explore` | Explore & Search | Auth + Profile | MainShell | **Visible** | **Visible** |
+| `/explore` | Explore & Search *(Phase 3 active user search; Phase 7 trending grid)* | Auth + Profile | MainShell | **Visible** | **Visible** |
 | `/notifications` | Notifications Center | Auth + Profile | MainShell | **Visible** | **Visible** |
 | `/reels` | Reels Feed | Auth + Profile | MediaShell (Dark) | **Visible** | **Visible** |
 | `/reels/:id` | Deep-Linked Reel (`DEC-11`) | Auth + Profile | MediaShell (Dark) | **Hidden** *(restored on exit)* | **Visible** |
 | `/post/:id` | Post Detail | Auth + Profile | MainShell (Back) | **Visible** | **Visible** |
 | `/u/:username` | User Profile | Auth + Profile | MainShell (Back) | **Visible** | **Visible** |
+| `/u/:username/followers` | Followers List *(own remove + privacy gate)* | Auth + Profile | MainShell (Back) | **Visible** | **Visible** |
+| `/u/:username/following` | Following List *(privacy gate)* | Auth + Profile | MainShell (Back) | **Visible** | **Visible** |
+| `/follow-requests` | Follow Requests *(Incoming & Sent)* | Auth + Profile | MainShell (Back) | **Visible** | **Visible** |
 | `/profile` | Own Profile | Auth + Profile | MainShell | **Visible** | **Visible** |
 | `/profile/edit` | Edit Profile | Auth + Profile | DetailShell (Back) | **Hidden** | **Visible** |
 | `/settings` | Settings, Privacy & Account Lifecycle | Auth + Profile | DetailShell (Back) | **Hidden** | **Visible** |
+| `/settings/blocked-users` | Blocked Accounts Management | Auth + Profile | DetailShell (Back) | **Hidden** | **Visible** |
 | `/create/post` / `/create/story` / `/create/reel` | Creators & 4-Stage Video Editor | Auth + Profile | FullscreenEditor | **Hidden** | **Hidden** |
 | `/messages` | Messages Inbox | Auth + Profile | MainShell | **Visible** | **Visible** |
 | `/messages/:conversationId` | Realtime Chat Thread | Auth + Member | ChatShell | **Hidden** | **Visible** |

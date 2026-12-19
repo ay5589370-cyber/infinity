@@ -9,6 +9,7 @@ import { AuthContext } from './core/auth/useAuth.js';
 import { App, AppRoutes } from './App.jsx';
 
 vi.mock('./services/profileService.js', () => ({
+  PUBLIC_PROFILE_COLUMNS: 'id, username',
   validateUsernameFormat: vi.fn(() => null),
   profileService: {
     getAvatarUrl: vi.fn(() => null),
@@ -27,6 +28,26 @@ vi.mock('./services/profileService.js', () => ({
       is_verified: true,
     })),
     isUsernameAvailable: vi.fn(async () => true),
+  },
+}));
+
+vi.mock('./services/socialService.js', () => ({
+  socialService: {
+    getRelationshipStatus: vi.fn(async () => ({
+      isSelf: false,
+      isFollowing: false,
+      isFollowedBy: false,
+      hasOutgoingRequest: false,
+      outgoingRequestId: null,
+      hasIncomingRequest: false,
+      incomingRequestId: null,
+      isBlockedByMe: false,
+    })),
+    getFollowers: vi.fn(async () => ({ items: [], hasMore: false, nextCursor: null })),
+    getFollowing: vi.fn(async () => ({ items: [], hasMore: false, nextCursor: null })),
+    getFollowRequests: vi.fn(async () => ({ items: [], hasMore: false, nextCursor: null })),
+    getBlockedUsers: vi.fn(async () => ({ items: [], hasMore: false, nextCursor: null })),
+    searchProfiles: vi.fn(async () => ({ items: [], hasMore: false, nextOffset: 0 })),
   },
 }));
 
@@ -200,9 +221,13 @@ describe('Infinity Phase 1–2 Shell, Theme, Auth & Routing', () => {
     ['/reels', 'Infinity Reels'],
     ['/post/abc', 'Post Detail (abc)'],
     ['/u/infinity', '@infinity'],
+    ['/u/infinity/followers', 'Followers'],
+    ['/u/infinity/following', 'Following'],
+    ['/follow-requests', 'Follow Requests'],
     ['/profile', '@tester'],
     ['/profile/edit', 'Edit Profile'],
     ['/settings', 'Settings'],
+    ['/settings/blocked-users', 'Blocked Users'],
     ['/create/post', 'Create Post'],
     ['/create/story', 'Create Story'],
     ['/create/reel', 'Create Reel'],
