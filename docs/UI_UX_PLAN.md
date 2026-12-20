@@ -44,7 +44,8 @@ Fixed bottom bar (`height: calc(56px + env(safe-area-inset-bottom))`) with **exa
 | `/profile/edit` | Edit Profile | Auth + Profile | DetailShell (Back) | **Hidden** | **Visible** |
 | `/settings` | Settings, Privacy & Account Lifecycle | Auth + Profile | DetailShell (Back) | **Hidden** | **Visible** |
 | `/settings/blocked-users` | Blocked Accounts Management | Auth + Profile | DetailShell (Back) | **Hidden** | **Visible** |
-| `/create/post` / `/create/story` / `/create/reel` | Creators & 4-Stage Video Editor | Auth + Profile | FullscreenEditor | **Hidden** | **Hidden** |
+| `/create/post` | Photo Post Creator *(1–5 images, WebP compression, crop/reorder, `#hashtags`)* | Auth + Profile | DetailShell (Back) | **Hidden** | **Hidden** |
+| `/create/story` / `/create/reel` | Story & 4-Stage Video Editor | Auth + Profile | FullscreenEditor | **Hidden** | **Hidden** |
 | `/messages` | Messages Inbox | Auth + Profile | MainShell | **Visible** | **Visible** |
 | `/messages/:conversationId` | Realtime Chat Thread | Auth + Member | ChatShell | **Hidden** | **Visible** |
 | `/admin` *(index)*, `/admin/users`, `/admin/reports`, `/admin/logs`, `/admin/settings` | Admin Console | Auth + `role === 'admin'` *(UI)* | AdminShell | **Hidden** | **Admin Rail** |

@@ -84,3 +84,16 @@ At the Phase 3 checkpoint, the following non-production QA accounts and residual
   - `public.follows`: **`1` row** — `id = a5ec1a70-8632-4492-96b6-bfe240b730b1` (`follower_id = cd2fea46-e66c-4d0d-90ce-898a2f06e360` / `qa_private_c` → `following_id = 637ccd85-80ef-4deb-9971-173295be7784` / `qa_public_a`)
   - `public.follow_requests`: **`1` row** — `id = 1b9dbfb9-e7c9-453d-b648-dd2c2124dfd0` (`requester_id = 637ccd85-80ef-4deb-9971-173295be7784` / `qa_public_a` → `target_id = cd2fea46-e66c-4d0d-90ce-898a2f06e360` / `qa_private_c`)
   - `public.blocks`: **`0` rows**
+
+---
+
+## 5. Phase 4 Stage 2B/2C Prepared Artifacts Status (Local Only — Not Applied / Not Deployed)
+
+- **Prepared Local Migrations (`4` files, remediated in Stage 2C following independent audit, NOT applied to Staging or Production):**
+  - `20261219065835_phase4_rate_limits_and_privacy_migrations.sql` *(adds `cleanup_pending`, `media_privacy_cleanup_items`, `uidx_media_privacy_migrations_active_user` covering `pending|processing|cleanup_pending|failed`, `private.cleanup_expired_rate_limits` with `48h` retention floor, and `rate_limit_shares_per_min: 60` pending approval)*
+  - `20261219070229_phase4_posts_media_interactions_and_hashtags.sql` *(blocks privacy transitions while any migration is unresolved in `pending`, `processing`, `cleanup_pending`, or `failed`)*
+  - `20261219070236_phase4_posts_storage_foundation.sql` *(strict bucket validation instead of `DO UPDATE`, preserves `avatars`, enforces `private.can_upload_post_media` privacy-bucket match on `INSERT`)*
+  - `20261219070243_phase4_posts_feed_and_action_rpcs.sql` *(locks `public.profiles FOR UPDATE` first in `create_photo_post`, blocks unresolved `failed` migrations, escapes `_` in `NOT LIKE` thumbnail check)*
+- **Prepared Local Edge Function (NOT deployed):** `supabase/functions/sync-account-media-privacy/index.ts` & `worker.ts` (metadata verification via `.info()`, SDK-faithful `.exists()` 404 vs error handling, stale `jobId`/direction & active `post_media` delete guards, invariant-checked `idle` reset, durable cleanup retry via `cleanup_pending`).
+- **Prepared Verification Artifacts:** Independent Stage 2B audit preserved in `docs/PHASE4_STAGE2B_INDEPENDENT_AUDIT_REPORT.md`; Stage 2C remediation report in `docs/PHASE4_STAGE2C_REMEDIATION_REPORT.md`; mocked/static tests in `src/tests/phase4Stage2bSecurity.test.js` (run locally) and live Staging SQL verification script in `supabase/tests/phase4_stage2b_staging_verification.sql` (NOT yet executed on Staging).
+- **Installed Pinned Dependency:** `browser-image-compression@2.0.2` (`MIT`) added to `package.json` & `package-lock.json` (compression UI deferred to Stage 3).

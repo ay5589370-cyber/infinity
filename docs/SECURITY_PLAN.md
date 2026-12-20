@@ -69,7 +69,8 @@ flowchart TB
   - `chat-attachments` (`{conversation_id}/{user_id}/{uuid}.{ext}`) enforces **both** `folder[1]` (`private.is_conversation_member`) **and** `folder[2]` (`(select auth.uid())::text` on `INSERT`/`DELETE`), plus `private.is_active_user()` and zero mutual `blocks`.
   - `avatars` permits upsert (`INSERT+SELECT+UPDATE`); immutable UUID media buckets disallow `UPDATE`; `audio-assets` permits Admin/`service_role` writes only; `image/svg+xml`, `text/html`, and scripts are banned across all buckets.
 - **Signed URLs & Cache Limitation:** Short TTLs (`15m` `chat-attachments`, `60m` `stories`/`private-*`). Previously issued Signed URLs remain usable until TTL expiry; previously exposed public URLs and CDN caches cannot be revoked solely by toggling a DB flag.
-- **Privacy Migration Authorization (`sync-account-media-privacy`):** Verifies caller JWT equals `user_id` (or Admin), updates `media_privacy_migrations` idempotently, verifies destination copies before deleting source objects, and never marks migration complete until every required object is migrated and verified.
+- **Upload Privacy & Bucket Enforcement (`DEC-05` / Stage 2B):** `private.can_upload_post_media()` binds Storage `INSERT` directly to `profiles.is_private` so public accounts cannot upload into `private-*` buckets and private accounts cannot upload into `public-*` buckets. Phase 4 Storage migration verifies exact bucket `public`, `file_size_limit`, and `allowed_mime_types` without overwriting pre-existing configurations.
+- **Privacy Migration Synchronization (`create_photo_post` & `sync-account-media-privacy`):** `public.create_photo_post()` acquires `SELECT ... FOR UPDATE` on `public.profiles(id)` first (consistent lock ordering with profile privacy updates) before checking `account_status`, unresolved migrations (`pending`/`processing`/`cleanup_pending`/`failed`), and target bucket match; `guard_profile_privacy_transition()` likewise blocks `is_private` reversal while any migration remains in `pending`/`processing`/`cleanup_pending`/`failed`. `sync-account-media-privacy` derives caller identity strictly from `auth.getUser(token)`, rejects stale `jobId` or mismatched-direction retries (`409`), verifies destination copies via Storage `info()`, persists source paths in `public.media_privacy_cleanup_items` before mutating `post_media`, verifies zero active `post_media` references prior to `.remove()`, handles `@supabase/storage-js` `.exists()` `404`/`NoSuchKey` vs thrown non-404 errors safely, checks sync invariants before resetting `idle`, and enters `'cleanup_pending'` (never `'completed'`) if any source object cleanup fails.
 
 ---
 
@@ -90,10 +91,11 @@ flowchart TB
 - **Configurable Defaults in `public.platform_settings`:**
   - Reels published: **`20 / user / day`**
   - Media upload volume: **`500 MB / user / day`**
-  - Comments: **`30 / user / minute`**
+  - Comments: **`30 / user / minute`** *(implemented locally in Migration 10/11 — not yet applied to Staging)*
   - Reports: **`10 / user / day`** *(plus `UNIQUE` active report per target)*
   - Messages: **`60 / user / minute`**
   - Reel view recordings: **`120 / user / minute`**
+  - Content share recordings: **`60 / user / minute`** *(seeded in `platform_settings` via local Migration 10 `rate_limit_shares_per_min` — awaiting owner approval/apply)*
 - **Atomic Enforcement (`private.rate_limits`):**
   - Uses a single atomic `INSERT ... ON CONFLICT (user_id, action_key, window_start) DO UPDATE SET request_count = private.rate_limits.request_count + 1 RETURNING request_count` inside `private.check_rate_limit()` (`SET search_path = ''`), guaranteeing tuple-level concurrency safety across fixed UTC minute/day windows (`date_trunc('minute'|'day', now())`).
   - Rejected requests return a structured error containing **`retry_after_seconds`** (seconds until next window reset) so clients can display accurate wait timers without leaking internal DB state.

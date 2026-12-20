@@ -110,19 +110,24 @@ erDiagram
 - **Security:** `AFTER INSERT ON auth.users` inserts `'user'`. First Admin bootstrapped once out-of-band via SQL Editor/`service_role`. Active Admins must be demoted via `private.admin_demote_admin` (logged in `moderation_logs`) before permanent account deletion.
 - **RLS (`TO authenticated`):** `SELECT` `user_id = (select auth.uid()) OR private.is_admin((select auth.uid()))`. `INSERT/UPDATE/DELETE`: **Denied** (zero client write access).
 
-#### `private.rate_limits` `[MVP — Non-Exposed]`
+#### `private.rate_limits` `[MVP — Non-Exposed, Local Migration 10]`
 - **Purpose:** Concurrency-safe atomic rate-limiting counters (`DEC-10`).
 - **Columns:** `user_id` (`uuid` NOT NULL), `action_key` (`text` NOT NULL), `window_start` (`timestamptz` NOT NULL), `request_count` (`integer` NOT NULL default `1`, `CHECK (request_count >= 1)`).
 - **Primary Key:** `(user_id, action_key, window_start)`.
-- **Cleanup:** Pruned daily for rows older than 48h via `pg_cron`.
+- **Cleanup:** Bounded batch pruning via `private.cleanup_expired_rate_limits(p_retention, p_batch_size)` enforcing a minimum **`48 hours`** retention floor so active minute and daily UTC windows are never deleted (scheduled in Phase 7 via `pg_cron` / maintenance worker).
 - **Access:** Resides in `private` schema; invoked only by `private.check_rate_limit(...)` (`SET search_path = ''`), returning `retry_after_seconds` when exceeded.
 
-#### `public.media_privacy_migrations` `[MVP]`
+#### `public.media_privacy_migrations` `[MVP — Local Migration 10]`
 - **Purpose:** Tracks idempotent, retryable `sync-account-media-privacy` runs (`DEC-05`).
 - **Columns:**
-  - `id` (`uuid` PK), `user_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `target_visibility` (`text` NOT NULL `CHECK (target_visibility IN ('private','public'))`), `status` (`text` NOT NULL default `'pending'` `CHECK (status IN ('pending','in_progress','completed','failed'))`), `total_items` (`integer` default `0`), `migrated_items` (`integer` default `0`), `retry_count` (`integer` default `0`), `last_error` (`text` nullable), `started_at` (`timestamptz`), `completed_at` (`timestamptz`), `created_at`, `updated_at`.
-- **Indexes:** `idx_privacy_mig_user_active (user_id, created_at DESC)`.
-- **RLS (`TO authenticated`):** `SELECT`: `user_id = (select auth.uid()) OR private.is_admin((select auth.uid()))`. `INSERT/UPDATE/DELETE`: `service_role` / `sync-account-media-privacy` Edge Function & trigger only.
+  - `id` (`uuid` PK), `user_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `direction` (`text` NOT NULL `CHECK (direction IN ('to_private','to_public'))`), `status` (`text` NOT NULL default `'pending'` `CHECK (status IN ('pending','processing','cleanup_pending','completed','failed'))`), `total_items` (`integer` default `0`), `migrated_items` (`integer` default `0`), `retry_count` (`integer` default `0`), `last_error` (`text` nullable), `started_at` (`timestamptz`), `completed_at` (`timestamptz`), `created_at`, `updated_at`.
+- **Indexes:** `uidx_media_privacy_migrations_active_user` (`WHERE status IN ('pending','processing','cleanup_pending','failed')`), `idx_media_privacy_migrations_user_created (user_id, created_at DESC)`.
+- **RLS (`TO authenticated`):** `SELECT`: active owner or active Admin. `INSERT/UPDATE/DELETE`: `service_role` / `sync-account-media-privacy` Edge Function & trigger only.
+
+#### `public.media_privacy_cleanup_items` `[MVP — Local Migration 10]`
+- **Purpose:** Durable source-object deletion queue (`{migration_id, source_bucket, object_path}`) written *before* `post_media` pointers flip so failed source removals are retried cleanly and tracked until deleted.
+- **Columns:** `id` (`uuid` PK), `migration_id` (`uuid` NOT NULL FK → `public.media_privacy_migrations(id) ON DELETE CASCADE`), `user_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `post_media_id` (`uuid` NOT NULL), `source_bucket` (`text` NOT NULL), `object_path` (`text` NOT NULL), `status` (`text` NOT NULL default `'pending'` `CHECK (status IN ('pending','deleted','failed'))`), `retry_count` (`integer` NOT NULL default `0`), `last_error` (`text` nullable), `created_at`, `updated_at`.
+- **RLS (`TO authenticated`):** `SELECT` (`GRANT SELECT` only): active owner or active Admin. `INSERT/UPDATE/DELETE`: `service_role` only.
 
 ---
 
@@ -149,18 +154,18 @@ erDiagram
 
 ### 4.3 Posts, Normalized Media, Reels & Interactions
 
-#### `public.posts` `[MVP]`
+#### `public.posts` `[MVP — Phase 4 Local Migration Prepared, Not Yet Applied]`
 - **Columns:**
-  - `id` (`uuid` PK), `user_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `media_type` (`text` NOT NULL `CHECK (media_type IN ('image','carousel','video'))`), `caption` (`text` NOT NULL default `''` `CHECK (char_length(caption) <= 2200)`), `location` (`text` nullable `CHECK (location IS NULL OR char_length(location) <= 100)`), `client_upload_id` (`uuid` nullable), `likes_count`, `comments_count`, `shares_count` (`integer` NOT NULL default `0` `CHECK (>= 0)`), `comments_disabled` (`boolean` NOT NULL default `false`), `status` (`text` NOT NULL default `'active'` `CHECK (status IN ('active','removed_by_admin','deleted_by_user'))`), `created_at`, `updated_at`.
+  - `id` (`uuid` PK), `user_id` (`uuid` NOT NULL FK → `public.profiles(id) ON DELETE CASCADE`), `media_type` (`text` NOT NULL `CHECK (media_type IN ('image','carousel'))` in Phase 4 — widened for `'video'` in Phase 5+ if video posts are added), `caption` (`text` NOT NULL default `''` `CHECK (char_length(caption) <= 2200)`), `location` (`text` nullable `CHECK (location IS NULL OR char_length(location) <= 100)`), `client_upload_id` (`uuid` nullable), `likes_count`, `comments_count`, `shares_count` (`integer` NOT NULL default `0` `CHECK (>= 0)`), `comments_disabled` (`boolean` NOT NULL default `false`), `status` (`text` NOT NULL default `'active'` `CHECK (status IN ('active','removed_by_admin','deleted_by_user'))`), `created_at`, `updated_at`.
 - **Constraints & Indexes:** `UNIQUE (user_id, client_upload_id) WHERE client_upload_id IS NOT NULL`; `idx_posts_feed_cursor (created_at DESC, id DESC) WHERE status = 'active'`; `idx_posts_user_cursor (user_id, created_at DESC, id DESC) WHERE status = 'active'`.
-- **Triggers:** Maintains `profiles.posts_count`, `#hashtags` extraction + `usage_count`, and **`@mention` notification extraction** (`posts`, `reels`, `comments`).
-- **Column Locks & RLS (`TO authenticated`):** `GRANT UPDATE (caption, location, comments_disabled)`; `SELECT` active+viewable or Admin; `INSERT` owner+active; `UPDATE` owner+active; `DELETE` denied (use `soft_delete_content`).
+- **Triggers:** Maintains `profiles.posts_count` (`trg_posts_sync_count`) and `#hashtags` extraction + `usage_count` (`trg_posts_sync_hashtags`). *(`@mention` notifications arrive in Phase 9.)*
+- **Column Locks & RLS (`TO authenticated`):** `GRANT UPDATE (caption, location, comments_disabled)`; `SELECT` active caller + viewable active post or active Admin; `INSERT` via `create_photo_post` RPC only (direct client `INSERT` denied); `UPDATE` owner+active; `DELETE` denied (use `soft_delete_content`).
 
-#### `public.post_media` `[MVP]`
+#### `public.post_media` `[MVP — Phase 4 Local Migration Prepared, Not Yet Applied]`
 - **Columns:**
-  - `id` (`uuid` PK), `post_id` (`uuid` NOT NULL FK → `public.posts(id) ON DELETE CASCADE`), `sort_order` (`smallint` NOT NULL `CHECK (sort_order >= 0 AND sort_order < 5)` — matching **5 photos/carousel `DEC-03`**), `media_type` (`text` NOT NULL `CHECK (media_type IN ('image','video'))`), `storage_bucket` (`text` NOT NULL `CHECK (storage_bucket IN ('public-posts','private-posts'))`), `object_path` (`text` NOT NULL), `thumbnail_bucket` (`text` nullable `CHECK (thumbnail_bucket IS NULL OR thumbnail_bucket IN ('public-thumbnails','private-thumbnails'))`), `thumbnail_path` (`text` nullable), `mime_type` (`text` NOT NULL), `byte_size` (`bigint` NOT NULL `CHECK (byte_size > 0)`), `width` (`integer` nullable `CHECK (width IS NULL OR width > 0)`), `height` (`integer` nullable `CHECK (height IS NULL OR height > 0)`), `duration_seconds` (`numeric(5,2)` nullable), `upload_status` (`text` NOT NULL default `'uploaded'` `CHECK (upload_status IN ('pending','uploaded','failed'))`), `processing_status` (`text` NOT NULL default `'ready'` `CHECK (processing_status IN ('none','processing','ready','failed'))`), `created_at`.
+  - `id` (`uuid` PK), `post_id` (`uuid` NOT NULL FK → `public.posts(id) ON DELETE CASCADE`), `sort_order` (`smallint` NOT NULL `CHECK (sort_order >= 0 AND sort_order < 5)` — matching **5 photos/carousel `DEC-03`**), `media_type` (`text` NOT NULL default `'image'` `CHECK (media_type = 'image')` in Phase 4 — widened to `'video'` in Phase 5), `storage_bucket` (`text` NOT NULL `CHECK (storage_bucket IN ('public-posts','private-posts'))`), `object_path` (`text` NOT NULL, owner+post UUID regex checked), `thumbnail_bucket` (`text` nullable `CHECK (thumbnail_bucket IS NULL OR thumbnail_bucket IN ('public-thumbnails','private-thumbnails'))`, privacy-synced with `storage_bucket`), `thumbnail_path` (`text` nullable, owner+post `_thumb_` WebP regex checked), `mime_type` (`text` NOT NULL `CHECK (mime_type IN ('image/jpeg','image/png','image/webp'))`), `byte_size` (`bigint` NOT NULL `CHECK (byte_size > 0 AND byte_size <= 31457280)`), `width` (`integer` NOT NULL `CHECK (width > 0 AND width <= 12000)`), `height` (`integer` NOT NULL `CHECK (height > 0 AND height <= 12000)`), `upload_status` (`text` NOT NULL default `'uploaded'` `CHECK (upload_status IN ('pending','uploaded','failed'))`), `processing_status` (`text` NOT NULL default `'ready'` `CHECK (processing_status IN ('none','processing','ready','failed'))`), `created_at`.
 - **Constraints & Indexes:** `UNIQUE (post_id, sort_order)`, `idx_post_media_post (post_id, sort_order ASC)`.
-- **RLS (`TO authenticated`):** `SELECT` if parent `posts` visible; `INSERT` if caller owns parent `posts` and active.
+- **RLS (`TO authenticated`):** `SELECT` if active caller & parent `posts` visible (or active Admin); **direct client `INSERT`/`UPDATE`/`DELETE` denied** (created solely via `create_photo_post` after server-side Storage metadata verification; migrated via `sync-account-media-privacy` `service_role`).
 
 #### `public.audio_tracks` `[MVP]`
 - **Columns:**
@@ -226,8 +231,9 @@ erDiagram
 | :--- | :---: | :--- | :--- | :--- | :--- |
 | `profiles` | MVP | Active + not blocked, Self, Admin | Self | Self (profile cols only) | No (`delete-account` EF) |
 | `user_roles` | MVP | Self or Admin | No | No | No |
-| `private.rate_limits` | MVP | No | No | No | No |
-| `media_privacy_migrations` | MVP | Owner or Admin | No (EF/Trigger) | No (EF) | No |
+| `private.rate_limits` | MVP *(Local Migration 10)* | No | No | No | No |
+| `media_privacy_migrations` | MVP *(Local Migration 10)* | Active Owner or Admin | No (EF/Trigger) | No (EF) | No |
+| `media_privacy_cleanup_items` | MVP *(Local Migration 10)* | Active Owner or Admin | No (EF) | No (EF) | No |
 | `follows` | MVP | Self or viewable target | Active → public profile | No | Follower or Following |
 | `follow_requests` | MVP | Requester or Target | Active → private profile | **No (RPC only)** | Requester or Target |
 | `blocks` | MVP | Blocker only | Blocker only | No | Blocker only |
@@ -289,9 +295,18 @@ erDiagram
 | `public.unsend_message` | `SECURITY DEFINER` | `authenticated` | Verifies sender; tombstones message (`is_deleted = true`), returns `object_path` for cleanup. |
 | `public.record_reel_view` | `SECURITY DEFINER` | `authenticated` | Excludes creator self-views (`DEC-12`), enforces `120/min` rate limit, daily `reel_views` dedup, increments `views_count` if new. |
 | `public.record_content_share` | `SECURITY DEFINER` | `authenticated` | Verifies visibility & rate limit; increments `shares_count` on `posts` or `reels`. |
-| `public.soft_delete_content` | `SECURITY DEFINER` | `authenticated` | Verifies ownership; transitions `status` to `'deleted_by_user'`. |
-| `public.upsert_push_token` | `SECURITY DEFINER` | `authenticated` | Safely binds/rebinds device FCM token to `auth.uid()`. |
-| `public.get_home_feed` | `SECURITY INVOKER` | `authenticated` | Keyset-paginated active posts with `post_media` & viewer interaction flags. |
+| `public.soft_delete_content` | `SECURITY DEFINER` *(Local Migration 13)* | `authenticated` | Verifies active caller & ownership; transitions `'post'`/`'comment'` (plus active child replies) to `'deleted_by_user'` and returns post media paths for cleanup. |
+| `public.create_photo_post` | `SECURITY DEFINER` *(Local Migration 13)* | `authenticated` | Locks `public.profiles(id) FOR UPDATE` first (matching privacy transition lock order), validates active user, authoritative `is_private` bucket match, active migration absence (`pending`/`processing`/`cleanup_pending`), `1–5` items, and `storage.objects` existence/MIME/size metadata before inserting `posts` + `post_media` idempotently. |
+| `public.get_home_feed` | `SECURITY INVOKER` *(Local Migration 13)* | `authenticated` | Keyset-paginated (`(created_at, id)` DESC) active posts (own + followed) with aggregated `post_media` & viewer flags. |
+| `public.get_profile_posts` | `SECURITY INVOKER` *(Local Migration 13)* | `authenticated` | Keyset-paginated active posts for a profile respecting `can_view_user_content`. |
+| `public.get_saved_posts` | `SECURITY INVOKER` *(Local Migration 13)* | `authenticated` | Owner-only keyset-paginated saved posts re-enforcing active post & creator visibility on every read. |
+| `public.get_post_detail` | `SECURITY INVOKER` *(Local Migration 13)* | `authenticated` | Single active post detail with aggregated `post_media` & viewer flags respecting visibility rules. |
+| `public.get_post_comments` | `SECURITY INVOKER` *(Local Migration 13)* | `authenticated` | Keyset-paginated (`(created_at, id)` ASC) top-level comments (`replies_count`) or 1-level replies respecting blocks. |
+| `public.get_suggested_accounts` | `SECURITY INVOKER` *(Local Migration 13)* | `authenticated` | Active discoverable accounts excluding self, blocked in either direction, followed accounts, and outgoing requests. |
+| `private.can_view_post_storage_object` | `SECURITY DEFINER` *(Local Migration 12)* | `authenticated` *(Storage RLS)* | Caller-bound active check + active parent post check for `private-posts` & `private-thumbnails` Signed URL `SELECT` RLS. |
+| `private.can_upload_post_media` | `SECURITY DEFINER` *(Local Migration 12)* | `authenticated` *(Storage RLS)* | Enforces active caller ownership, path regex, and strict `profiles.is_private` bucket matching (`public-*` only when `is_private = false`, `private-*` only when `is_private = true`). |
+| `private.check_rate_limit` | `SECURITY DEFINER` *(Local Migration 10)* | Internal triggers/RPCs only | Atomic UTC minute/day counter in `private.rate_limits` returning `allowed`, `count`, and `retry_after_seconds`. |
+| `private.cleanup_expired_rate_limits` | `SECURITY DEFINER` *(Local Migration 10)* | `service_role` only *(Phase 7 `pg_cron`)* | Bounded batch pruning of `private.rate_limits` enforcing `>= 48 hours` minimum retention. |
 | `public.get_reels_feed` | `SECURITY INVOKER` | `authenticated` | Keyset-paginated active Reels (`following` or `trending`) respecting privacy & blocks. |
 | `public.get_story_tray` | `SECURITY INVOKER` | `authenticated` | Active non-expired stories ordered unviewed-first. |
 | `public.get_admin_dashboard_metrics` | `SECURITY DEFINER` | `authenticated` *(asserts `is_admin`)* | Returns platform KPIs strictly after verifying `private.is_admin((select auth.uid()))`. |
