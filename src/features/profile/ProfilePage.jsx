@@ -17,6 +17,7 @@ import { profileService } from '../../services/profileService.js';
 import { ConfirmActionDialog } from '../social/components/ConfirmActionDialog.jsx';
 import { FollowButton } from '../social/components/FollowButton.jsx';
 import { useRelationship } from '../social/hooks/useRelationship.js';
+import { ProfileMediaGrid } from './components/ProfileMediaGrid.jsx';
 
 function sanitizeWebsiteUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
@@ -460,27 +461,22 @@ export function ProfilePage({ isOwn = false }) {
           })}
         </div>
 
-        <div className="p-8 text-center">
-          {!canViewSocialLists ? (
-            <>
-              <p className="text-sm font-medium text-[var(--text-primary)]">
-                This Account Is Private
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Follow @{targetProfile.username} to see their posts and reels.
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="text-sm font-medium text-[var(--text-primary)]">
-                No {activeTab} yet
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Photo posts and Reels publishing arrive in Phases 4 and 5.
-              </p>
-            </>
-          )}
-        </div>
+        {!canViewSocialLists ? (
+          <div className="p-8 text-center">
+            <p className="text-sm font-medium text-[var(--text-primary)]">
+              This Account Is Private
+            </p>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Follow @{targetProfile.username} to see their posts and reels.
+            </p>
+          </div>
+        ) : (
+          <ProfileMediaGrid
+            targetUserId={targetProfile.id}
+            activeTab={activeTab}
+            isOwn={Boolean(isViewingSelf)}
+          />
+        )}
       </section>
 
       <ConfirmActionDialog

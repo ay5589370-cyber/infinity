@@ -17,7 +17,9 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary.jsx';
 import { ConfigErrorScreen } from './components/ui/ConfigErrorScreen.jsx';
 import { AppShell } from './components/layout/AppShell.jsx';
 import { PlaceholderPage } from './components/ui/PlaceholderPage.jsx';
-import { HomePlaceholderPage } from './features/feed/HomePlaceholderPage.jsx';
+import { HomeFeedPage } from './features/posts/HomeFeedPage.jsx';
+import { PostDetailPage } from './features/posts/PostDetailPage.jsx';
+import { CreatePostPage } from './features/posts/CreatePostPage.jsx';
 import { ReelsFeedPage } from './features/reels/ReelsFeedPage.jsx';
 import { CreateReelPage } from './features/reels/CreateReelPage.jsx';
 import { LoginPage } from './features/auth/LoginPage.jsx';
@@ -41,7 +43,6 @@ import {
   CreatePlaceholderPage,
   MessagesInboxPlaceholderPage,
   NotificationsPlaceholderPage,
-  PostDetailPlaceholderPage,
   StatusPlaceholderPage,
 } from './features/common/RoutePlaceholders.jsx';
 
@@ -80,7 +81,7 @@ export function AppRoutes() {
       {/* Protected main application shell */}
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell maxWidthClass="max-w-[920px]" />}>
-          <Route path={ROUTES.HOME} element={<HomePlaceholderPage />} />
+          <Route path={ROUTES.HOME} element={<HomeFeedPage />} />
         </Route>
 
         <Route element={<AppShell maxWidthClass="max-w-[640px]" />}>
@@ -108,7 +109,7 @@ export function AppRoutes() {
         >
           <Route
             path={ROUTES.POST_DETAIL}
-            element={<PostDetailPlaceholderPage />}
+            element={<PostDetailPage />}
           />
         </Route>
 
@@ -234,7 +235,7 @@ export function AppRoutes() {
         >
           <Route
             path={ROUTES.CREATE_POST}
-            element={<CreatePlaceholderPage kind="post" />}
+            element={<CreatePostPage />}
           />
         </Route>
 
