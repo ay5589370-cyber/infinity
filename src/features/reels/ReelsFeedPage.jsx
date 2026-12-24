@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { ROUTES } from '../../config/constants.js';
 import { AuthContext } from '../../core/auth/useAuth.js';
+import { isLikelyWebmUnsupportedViewer } from '../../platform/mediaCapabilities.js';
 import {
   getSignedUrlCacheKey,
   getSignedUrlsBatch,
@@ -249,17 +250,26 @@ export function ReelsFeedPage({ deepLink = false }) {
                 className="relative mx-auto flex aspect-[9/16] max-h-[82dvh] w-full max-w-[380px] snap-start items-end overflow-hidden rounded-2xl border border-white/15 bg-[#121215] shadow-2xl"
               >
                 {videoUrl ? (
-                  <video
-                    src={videoUrl}
-                    poster={posterUrl}
-                    autoPlay={activeReelId === reel.id}
-                    loop
-                    muted={muted}
-                    playsInline
-                    onPlay={() => setActiveReelId(reel.id)}
-                    onError={() => handleVideoError(reel)}
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
+                  <>
+                    <video
+                      src={videoUrl}
+                      poster={posterUrl}
+                      autoPlay={activeReelId === reel.id}
+                      loop
+                      muted={muted}
+                      playsInline
+                      onPlay={() => setActiveReelId(reel.id)}
+                      onError={() => handleVideoError(reel)}
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                    {isLikelyWebmUnsupportedViewer() &&
+                      (reel.mime_type === 'video/webm' ||
+                        reel.object_path?.endsWith('.webm')) && (
+                        <div className="absolute top-3 right-3 left-3 z-10 rounded-xl border border-amber-500/40 bg-black/75 px-3 py-1.5 text-[11px] text-amber-200 backdrop-blur-sm">
+                          WebM clip: Safari/iOS may not support this codec without an MP4 alternative.
+                        </div>
+                      )}
+                  </>
                 ) : (
                   <div className="absolute inset-0 flex items-center justify-center text-xs text-zinc-400">
                     Preparing video...
