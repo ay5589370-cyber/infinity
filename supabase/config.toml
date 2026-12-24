@@ -424,3 +424,27 @@ entrypoint = "./functions/sync-account-media-privacy/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/sync-account-media-privacy/*.html" ]
+
+[functions.init-reel-tus-upload]
+enabled = true
+verify_jwt = true
+import_map = "./functions/init-reel-tus-upload/deno.json"
+entrypoint = "./functions/init-reel-tus-upload/index.ts"
+
+[functions.verify-and-finalize-reel]
+enabled = true
+verify_jwt = true
+import_map = "./functions/verify-and-finalize-reel/deno.json"
+entrypoint = "./functions/verify-and-finalize-reel/index.ts"
+
+[functions.cleanup-reel-upload]
+enabled = true
+verify_jwt = true
+import_map = "./functions/cleanup-reel-upload/deno.json"
+entrypoint = "./functions/cleanup-reel-upload/index.ts"
+
+[functions.cleanup-published-reels]
+enabled = true
+verify_jwt = true
+import_map = "./functions/cleanup-published-reels/deno.json"
+entrypoint = "./functions/cleanup-published-reels/index.ts"

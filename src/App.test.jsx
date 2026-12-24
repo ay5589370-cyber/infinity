@@ -190,7 +190,7 @@ describe('Infinity Phase 1–2 Shell, Theme, Auth & Routing', () => {
     expect(
       screen.queryByRole('navigation', { name: 'Primary mobile navigation' })
     ).not.toBeInTheDocument();
-    expect(screen.getByText('Deep-Linked Reel (demo-1)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back from Reel' })).toBeInTheDocument();
     unmount();
 
     renderAtRoute('/messages/thread-1');
@@ -230,7 +230,7 @@ describe('Infinity Phase 1–2 Shell, Theme, Auth & Routing', () => {
     ['/settings/blocked-users', 'Blocked Users'],
     ['/create/post', 'Create Post'],
     ['/create/story', 'Create Story'],
-    ['/create/reel', 'Create Reel'],
+    ['/create/reel', 'New Reel'],
     ['/messages', 'Messages'],
     ['/admin', 'Admin Overview'],
     ['/admin/users', 'User Moderation'],

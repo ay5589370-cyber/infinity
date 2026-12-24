@@ -18,7 +18,8 @@ import { ConfigErrorScreen } from './components/ui/ConfigErrorScreen.jsx';
 import { AppShell } from './components/layout/AppShell.jsx';
 import { PlaceholderPage } from './components/ui/PlaceholderPage.jsx';
 import { HomePlaceholderPage } from './features/feed/HomePlaceholderPage.jsx';
-import { ReelsPlaceholderPage } from './features/reels/ReelsPlaceholderPage.jsx';
+import { ReelsFeedPage } from './features/reels/ReelsFeedPage.jsx';
+import { CreateReelPage } from './features/reels/CreateReelPage.jsx';
 import { LoginPage } from './features/auth/LoginPage.jsx';
 import { SignupPage } from './features/auth/SignupPage.jsx';
 import { ForgotPasswordPage } from './features/auth/ForgotPasswordPage.jsx';
@@ -139,7 +140,7 @@ export function AppRoutes() {
             />
           }
         >
-          <Route path={ROUTES.REELS} element={<ReelsPlaceholderPage />} />
+          <Route path={ROUTES.REELS} element={<ReelsFeedPage />} />
         </Route>
 
         {/* Deep-linked /reels/:id hides mobile bottom nav & restores on back (DEC-11) */}
@@ -155,7 +156,7 @@ export function AppRoutes() {
         >
           <Route
             path={ROUTES.REEL_DETAIL}
-            element={<ReelsPlaceholderPage deepLink />}
+            element={<ReelsFeedPage deepLink />}
           />
         </Route>
 
@@ -255,7 +256,7 @@ export function AppRoutes() {
           />
           <Route
             path={ROUTES.CREATE_REEL}
-            element={<CreatePlaceholderPage kind="reel" />}
+            element={<CreateReelPage />}
           />
         </Route>
 
