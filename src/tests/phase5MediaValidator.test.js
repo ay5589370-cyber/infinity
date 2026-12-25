@@ -175,6 +175,12 @@ function ebmlFloat64(idBytes, val) {
   return ebmlEl(idBytes, b);
 }
 
+function ebmlUnknownEl(idBytes, ...children) {
+  const body = concatBytes(...children);
+  const unknownVint = new Uint8Array([0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+  return concatBytes(new Uint8Array(idBytes), unknownVint, body);
+}
+
 function buildValidWebm({
   durationMs = 5000,
   width = 1080,
@@ -184,6 +190,10 @@ function buildValidWebm({
   lacingMode = "none", // "none" | "xiph" | "fixed" | "ebml" | "bad_ebml"
   includeContentEncodings = false,
   clusterCount = 1,
+  unknownSizeSegment = false,
+  unknownClusterIndices = [],
+  trailingCues = false,
+  unknownSizeSimpleBlock = false,
 } = {}) {
   const ebmlHeader = ebmlEl(
     [0x1a, 0x45, 0xdf, 0xa3],
@@ -263,12 +273,20 @@ function buildValidWebm({
         new Uint8Array(10),
       );
     }
-    const simpleBlock = ebmlEl([0xa3], blockPayload);
-    const cluster = ebmlEl([0x1f, 0x43, 0xb6, 0x75], ebmlUint([0xe7], c * 1000), simpleBlock);
+    const simpleBlock = unknownSizeSimpleBlock
+      ? concatBytes(new Uint8Array([0xa3, 0xff]), blockPayload)
+      : ebmlEl([0xa3], blockPayload);
+    const isUnknownCluster = unknownClusterIndices.includes(c);
+    const cluster = isUnknownCluster
+      ? ebmlUnknownEl([0x1f, 0x43, 0xb6, 0x75], ebmlUint([0xe7], c * 1000), simpleBlock)
+      : ebmlEl([0x1f, 0x43, 0xb6, 0x75], ebmlUint([0xe7], c * 1000), simpleBlock);
     clusters.push(cluster);
   }
 
-  const segment = ebmlEl([0x18, 0x53, 0x80, 0x67], info, tracks, ...clusters);
+  const cues = trailingCues ? ebmlEl([0x1c, 0x53, 0xbb, 0x6b], ebmlEl([0xbb], ebmlUint([0xb3], 0))) : new Uint8Array(0);
+  const segment = unknownSizeSegment
+    ? ebmlUnknownEl([0x18, 0x53, 0x80, 0x67], info, tracks, ...clusters, cues)
+    : ebmlEl([0x18, 0x53, 0x80, 0x67], info, tracks, ...clusters, cues);
   return concatBytes(ebmlHeader, segment);
 }
 
@@ -377,5 +395,118 @@ describe("Phase 5 mediaValidator", () => {
       },
     };
     await expect(validateMp4(reader)).rejects.toBeInstanceOf(MediaValidationError);
+  });
+
+  it("accepts MediaRecorder-style WebM with one unknown-size Cluster and unknown-size Segment", async () => {
+    const bytes = buildValidWebm({
+      durationMs: 2000,
+      clusterCount: 1,
+      unknownSizeSegment: true,
+      unknownClusterIndices: [0],
+    });
+    const res = await validateVideoMedia(createMemoryReader(bytes), "video/webm");
+    expect(res.mimeType).toBe("video/webm");
+    expect(res.durationSeconds).toBeCloseTo(2, 2);
+  });
+
+  it("accepts WebM with multiple consecutive unknown-size Clusters", async () => {
+    const bytes = buildValidWebm({
+      durationMs: 4000,
+      clusterCount: 3,
+      unknownSizeSegment: true,
+      unknownClusterIndices: [0, 1, 2],
+    });
+    const res = await validateVideoMedia(createMemoryReader(bytes), "video/webm");
+    expect(res.mimeType).toBe("video/webm");
+    expect(res.durationSeconds).toBeCloseTo(4, 2);
+  });
+
+  it("accepts WebM with mixed known-size and unknown-size Clusters", async () => {
+    const bytes = buildValidWebm({
+      durationMs: 4000,
+      clusterCount: 3,
+      unknownClusterIndices: [0, 2],
+    });
+    const res = await validateVideoMedia(createMemoryReader(bytes), "video/webm");
+    expect(res.mimeType).toBe("video/webm");
+    expect(res.durationSeconds).toBeCloseTo(4, 2);
+  });
+
+  it("accepts valid metadata (Cues) following unknown-size Clusters", async () => {
+    const bytes = buildValidWebm({
+      durationMs: 3000,
+      clusterCount: 2,
+      unknownSizeSegment: true,
+      unknownClusterIndices: [0, 1],
+      trailingCues: true,
+    });
+    const res = await validateVideoMedia(createMemoryReader(bytes), "video/webm");
+    expect(res.mimeType).toBe("video/webm");
+    expect(res.durationSeconds).toBeCloseTo(3, 2);
+  });
+
+  it("still rejects unknown-size SimpleBlock and truncated unknown-size Cluster", async () => {
+    const badLeaf = buildValidWebm({
+      clusterCount: 1,
+      unknownClusterIndices: [0],
+      unknownSizeSimpleBlock: true,
+    });
+    await expect(validateWebm(createMemoryReader(badLeaf))).rejects.toMatchObject({
+      code: "WEBM_UNKNOWN_SIZE",
+      permanent: true,
+    });
+
+    const validStream = buildValidWebm({
+      clusterCount: 2,
+      unknownSizeSegment: true,
+      unknownClusterIndices: [0, 1],
+    });
+    const truncated = validStream.slice(0, validStream.byteLength - 4);
+    await expect(validateWebm(createMemoryReader(truncated))).rejects.toMatchObject({
+      code: "WEBM_TRUNCATED",
+      permanent: true,
+    });
+  });
+
+  it("handles SimpleBlocks crossing 128 KiB buffer boundaries with minimal Range requests", async () => {
+    // 250 unknown-size Clusters x ~1.1 KiB each (~280 KiB total > 2 * 128 KiB read-ahead)
+    const ebmlHeader = ebmlEl([0x1a, 0x45, 0xdf, 0xa3], ebmlEl([0x42, 0x82], ascii("webm")));
+    const info = ebmlEl(
+      [0x15, 0x49, 0xa9, 0x66],
+      ebmlUint([0x2a, 0xd7, 0xb1], 1_000_000),
+      ebmlFloat64([0x44, 0x89], 5000),
+    );
+    const tracks = ebmlEl(
+      [0x16, 0x54, 0xae, 0x6b],
+      ebmlEl(
+        [0xae],
+        ebmlUint([0xd7], 1),
+        ebmlUint([0x83], 1),
+        ebmlEl([0x86], ascii("V_VP9")),
+        ebmlUint([0x23, 0xe3, 0x83], 20_000_000),
+        ebmlEl([0xe0], ebmlUint([0xb0], 720), ebmlUint([0xba], 1280)),
+      ),
+    );
+    const framePayload = concatBytes(new Uint8Array([0x81]), i16(0), new Uint8Array([0x00]), new Uint8Array(1100));
+    const clusters = [];
+    for (let i = 0; i < 250; i += 1) {
+      clusters.push(
+        ebmlUnknownEl([0x1f, 0x43, 0xb6, 0x75], ebmlUint([0xe7], i * 20), ebmlEl([0xa3], framePayload)),
+      );
+    }
+    const bytes = concatBytes(ebmlHeader, ebmlUnknownEl([0x18, 0x53, 0x80, 0x67], info, tracks, ...clusters));
+
+    let rangeCalls = 0;
+    const countingReader = {
+      size: bytes.byteLength,
+      async readRange(start, endExclusive) {
+        rangeCalls += 1;
+        return bytes.slice(start, endExclusive);
+      },
+    };
+
+    const res = await validateVideoMedia(countingReader, "video/webm");
+    expect(res.mimeType).toBe("video/webm");
+    expect(rangeCalls).toBeLessThanOrEqual(6);
   });
 });

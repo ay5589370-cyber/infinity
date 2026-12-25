@@ -4,6 +4,7 @@ export const MEDIA_VALIDATOR_LIMITS = {
   MAX_WIDTH: 4096,
   MAX_HEIGHT: 4096,
   RANGE_CHUNK_BYTES: 65_536,
+  READ_AHEAD_BYTES: 131_072,
   MAX_TOTAL_RANGE_BYTES: 33_554_432,
   MAX_METADATA_BYTES: 8_388_608,
   MAX_NESTING_DEPTH: 16,
@@ -42,6 +43,9 @@ export class MediaValidationError extends Error {
 class BoundedReader {
   private bytesRead = 0;
   private elementCount = 0;
+  private cacheStart = 0;
+  private cacheEnd = 0;
+  private cacheBuf = new Uint8Array(0);
   private readonly reader: RangeReader;
   private readonly signal?: AbortSignal;
 
@@ -71,6 +75,39 @@ class BoundedReader {
     }
     const len = endExclusive - start;
     if (len === 0) return new Uint8Array(0);
+
+    if (len <= MEDIA_VALIDATOR_LIMITS.READ_AHEAD_BYTES) {
+      const out = new Uint8Array(len);
+      let written = 0;
+      let cur = start;
+      while (written < len) {
+        if (this.signal?.aborted) {
+          throw new MediaValidationError("VALIDATION_TIMEOUT", "Media validation aborted due to timeout", false);
+        }
+        if (cur >= this.cacheStart && cur < this.cacheEnd) {
+          const avail = Math.min(len - written, this.cacheEnd - cur);
+          out.set(this.cacheBuf.subarray(cur - this.cacheStart, cur - this.cacheStart + avail), written);
+          written += avail;
+          cur += avail;
+          continue;
+        }
+        const fetchEnd = Math.min(this.reader.size, cur + MEDIA_VALIDATOR_LIMITS.READ_AHEAD_BYTES);
+        const fetchLen = fetchEnd - cur;
+        if (this.bytesRead + fetchLen > MEDIA_VALIDATOR_LIMITS.MAX_TOTAL_RANGE_BYTES) {
+          throw new MediaValidationError("RANGE_BUDGET_EXCEEDED", "Total Range-read bytes exceed 32 MiB limit");
+        }
+        const fetched = await this.reader.readRange(cur, fetchEnd, this.signal);
+        if (fetched.byteLength !== fetchLen) {
+          throw new MediaValidationError("TRUNCATED_READ", "Short read from storage object");
+        }
+        this.bytesRead += fetchLen;
+        this.cacheStart = cur;
+        this.cacheEnd = fetchEnd;
+        this.cacheBuf = fetched;
+      }
+      return out;
+    }
+
     if (this.bytesRead + len > MEDIA_VALIDATOR_LIMITS.MAX_TOTAL_RANGE_BYTES) {
       throw new MediaValidationError("RANGE_BUDGET_EXCEEDED", "Total Range-read bytes exceed 32 MiB limit");
     }
@@ -625,6 +662,16 @@ function readEbmlFloat(buf: Uint8Array, start: number, end: number): number {
 
 const ALLOWED_WEBM_VIDEO_CODECS = new Set(["V_VP8", "V_VP9", "V_AV1"]);
 const ALLOWED_WEBM_AUDIO_CODECS = new Set(["A_OPUS", "A_VORBIS"]);
+const WEBM_SEGMENT_CHILD_IDS = new Set([
+  0x114d9b74, // SeekHead
+  0x1549a966, // Info
+  0x1654ae6b, // Tracks
+  0x1043a770, // Chapters
+  0x1f43b675, // Cluster
+  0x1c53bb6b, // Cues
+  0x1941a469, // Attachments
+  0x1254c367, // Tags
+]);
 
 interface WebmTrack {
   trackNumber: number;
@@ -864,20 +911,20 @@ export async function validateWebm(rawReader: RangeReader, signal?: AbortSignal)
         throw new MediaValidationError("WEBM_TRACK_COUNT_INVALID", "WebM must contain 1 video track and at most 1 audio track");
       }
       const tracksByNum = new Map<number, WebmTrack>(tracks.map((t) => [t.trackNumber, t]));
-      const clusterBuf = await reader.read(bodyStart, bodyEnd);
-      let cp = 0;
       let clusterTs = 0;
-      while (cp < clusterBuf.byteLength) {
-        reader.tickElement();
-        const cid = readVintId(clusterBuf, cp);
-        const csz = readVintSize(clusterBuf, cp + cid.len, false);
-        const cs = cp + cid.len + csz.len;
-        const ce = cs + csz.size;
-        if (ce > clusterBuf.byteLength) throw new MediaValidationError("WEBM_TRUNCATED", "Truncated Cluster child");
-        if (cid.id === 0xe7) {
-          clusterTs = readEbmlUint(clusterBuf, cs, ce);
-        } else if (cid.id === 0xa3) {
-          const parsed = parseWebmBlock(clusterBuf.subarray(cs, ce), clusterTs, tracksByNum, videoTracks[0].trackNumber, timestampScaleNs, null);
+
+      const handleClusterChild = (cidId: number, childBuf: Uint8Array) => {
+        if (cidId === 0xe7) {
+          clusterTs = readEbmlUint(childBuf, 0, childBuf.byteLength);
+        } else if (cidId === 0xa3) {
+          const parsed = parseWebmBlock(
+            childBuf,
+            clusterTs,
+            tracksByNum,
+            videoTracks[0].trackNumber,
+            timestampScaleNs,
+            null
+          );
           if (parsed.isVideo) {
             totalVideoFrames += parsed.frameCount;
             if (totalVideoFrames > MEDIA_VALIDATOR_LIMITS.MAX_WEBM_FRAMES) {
@@ -885,23 +932,30 @@ export async function validateWebm(rawReader: RangeReader, signal?: AbortSignal)
             }
           }
           if (parsed.maxEndMs > maxPresentationEndMs) maxPresentationEndMs = parsed.maxEndMs;
-        } else if (cid.id === 0xa0) {
-          let gp = cs;
+        } else if (cidId === 0xa0) {
+          let gp = 0;
           let blockBytes: Uint8Array | null = null;
           let blockDuration: number | null = null;
-          while (gp < ce) {
+          while (gp < childBuf.byteLength) {
             reader.tickElement();
-            const gid = readVintId(clusterBuf, gp);
-            const gsz = readVintSize(clusterBuf, gp + gid.len, false);
+            const gid = readVintId(childBuf, gp);
+            const gsz = readVintSize(childBuf, gp + gid.len, false);
             const gs = gp + gid.len + gsz.len;
             const ge = gs + gsz.size;
-            if (ge > ce) throw new MediaValidationError("WEBM_TRUNCATED", "Truncated BlockGroup child");
-            if (gid.id === 0xa1) blockBytes = clusterBuf.subarray(gs, ge);
-            if (gid.id === 0x9b) blockDuration = readEbmlUint(clusterBuf, gs, ge);
+            if (ge > childBuf.byteLength) throw new MediaValidationError("WEBM_TRUNCATED", "Truncated BlockGroup child");
+            if (gid.id === 0xa1) blockBytes = childBuf.subarray(gs, ge);
+            if (gid.id === 0x9b) blockDuration = readEbmlUint(childBuf, gs, ge);
             gp = ge;
           }
           if (blockBytes) {
-            const parsed = parseWebmBlock(blockBytes, clusterTs, tracksByNum, videoTracks[0].trackNumber, timestampScaleNs, blockDuration);
+            const parsed = parseWebmBlock(
+              blockBytes,
+              clusterTs,
+              tracksByNum,
+              videoTracks[0].trackNumber,
+              timestampScaleNs,
+              blockDuration
+            );
             if (parsed.isVideo) {
               totalVideoFrames += parsed.frameCount;
               if (totalVideoFrames > MEDIA_VALIDATOR_LIMITS.MAX_WEBM_FRAMES) {
@@ -911,7 +965,44 @@ export async function validateWebm(rawReader: RangeReader, signal?: AbortSignal)
             if (parsed.maxEndMs > maxPresentationEndMs) maxPresentationEndMs = parsed.maxEndMs;
           }
         }
-        cp = ce;
+      };
+
+      if (!esz.unknown) {
+        const clusterBuf = await reader.read(bodyStart, bodyEnd);
+        let cp = 0;
+        while (cp < clusterBuf.byteLength) {
+          reader.tickElement();
+          const cid = readVintId(clusterBuf, cp);
+          const csz = readVintSize(clusterBuf, cp + cid.len, false);
+          const cs = cp + cid.len + csz.len;
+          const ce = cs + csz.size;
+          if (ce > clusterBuf.byteLength) throw new MediaValidationError("WEBM_TRUNCATED", "Truncated Cluster child");
+          handleClusterChild(cid.id, clusterBuf.subarray(cs, ce));
+          cp = ce;
+        }
+      } else {
+        // Unknown-size Cluster (e.g., Chromium MediaRecorder streaming WebM):
+        // parse children sequentially until the next top-level Segment child ID or segEnd.
+        let cp = bodyStart;
+        while (cp + 2 < segEnd) {
+          reader.tickElement();
+          const cPeek = await reader.read(cp, Math.min(cp + 16, segEnd));
+          const cid = readVintId(cPeek, 0);
+          if (WEBM_SEGMENT_CHILD_IDS.has(cid.id)) {
+            break;
+          }
+          const csz = readVintSize(cPeek, cid.len, false);
+          const cs = cp + cid.len + csz.len;
+          const ce = cs + csz.size;
+          if (ce > segEnd) throw new MediaValidationError("WEBM_TRUNCATED", "Truncated Cluster child");
+          if (cid.id === 0xe7 || cid.id === 0xa3 || cid.id === 0xa0) {
+            const childBuf = await reader.read(cs, ce);
+            handleClusterChild(cid.id, childBuf);
+          }
+          cp = ce;
+        }
+        pos = cp;
+        continue;
       }
     }
     pos = bodyEnd;

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Music, Pause, Play, Volume2, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Music, Pause, Play, RotateCcw, Volume2, X } from 'lucide-react';
 import {
   audioService,
   createWebAudioMixer,
@@ -11,26 +11,64 @@ export function AudioPickerModal({
   selectedTrack,
   videoVolume = 1,
   musicVolume = 0.7,
+  reelDurationSeconds = null,
   onSelectTrack,
   onVolumeChange,
   onClose,
 }) {
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [tracks, setTracks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [playingId, setPlayingId] = useState(null);
   const [error, setError] = useState('');
   const audioRef = useRef(null);
   const mixerRef = useRef(null);
+  const routedThroughWebAudioRef = useRef(false);
 
+  const stopPreview = useCallback(() => {
+    const current = audioRef.current;
+    if (current) {
+      current.onended = null;
+      current.onerror = null;
+      current.ontimeupdate = null;
+      try {
+        current.pause();
+        current.removeAttribute?.('src');
+        current.load?.();
+      } catch {
+        // Ignore teardown errors
+      }
+      audioRef.current = null;
+    }
+    routedThroughWebAudioRef.current = false;
+    setPlayingId(null);
+  }, []);
+
+  // Debounce search query (~250ms)
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
+    const trimmed = query.trim();
+    if (trimmed === '') {
+      setDebouncedQuery('');
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedQuery(trimmed);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [open, query]);
+
+  // Fetch catalog tracks when open or debouncedQuery changes
+  useEffect(() => {
+    if (!open) return undefined;
     let active = true;
+    setError('');
     setLoading(true);
     audioService
-      .searchTracks(query)
+      .searchTracks(debouncedQuery)
       .then((rows) => {
-        if (active) setTracks(rows);
+        if (active) setTracks(rows ?? []);
       })
       .catch((err) => {
         if (active) setError(err?.message || 'Could not load audio catalog.');
@@ -41,51 +79,97 @@ export function AudioPickerModal({
     return () => {
       active = false;
     };
-  }, [open, query]);
+  }, [open, debouncedQuery]);
 
+  // Stop preview immediately whenever modal closes
+  useEffect(() => {
+    if (!open) {
+      stopPreview();
+    }
+  }, [open, stopPreview]);
+
+  // Cleanup audio and AudioContext on unmount
   useEffect(() => {
     return () => {
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
+      stopPreview();
       mixerRef.current?.close().catch(() => null);
+      mixerRef.current = null;
     };
-  }, []);
+  }, [stopPreview]);
 
   if (!open) return null;
 
   const togglePreview = async (track) => {
+    setError('');
     if (playingId === track.id) {
-      audioRef.current?.pause();
-      setPlayingId(null);
+      stopPreview();
       return;
     }
 
     const url = audioService.getTrackPublicUrl(track);
-    if (!url) return;
+    if (!url) {
+      setError('Audio preview unavailable for this track.');
+      return;
+    }
+
     try {
+      stopPreview();
+
       if (!mixerRef.current) {
         mixerRef.current = createWebAudioMixer();
       }
       await mixerRef.current.resume();
+      mixerRef.current.setVideoGain(videoVolume);
       mixerRef.current.setMusicGain(musicVolume);
 
-      if (audioRef.current) audioRef.current.pause();
-      const audio = new Audio(url);
-      audio.volume = musicVolume;
-      audio.onended = () => setPlayingId(null);
-      audio.onerror = () => {
-        setError('Audio preview unavailable for this track.');
-        setPlayingId(null);
+      const audio = new Audio();
+      audio.crossOrigin = 'anonymous';
+      audio.preload = 'auto';
+      audio.src = url;
+
+      const connected = mixerRef.current.connectMusicElement(audio);
+      routedThroughWebAudioRef.current = connected;
+      // Avoid double attenuation: when routed through GainNode, keep element volume at 1
+      audio.volume = connected ? 1 : musicVolume;
+
+      audio.onended = () => {
+        if (audioRef.current === audio) {
+          setPlayingId(null);
+        }
       };
+      audio.onerror = () => {
+        if (audioRef.current === audio) {
+          setError('Audio preview unavailable for this track.');
+          setPlayingId(null);
+        }
+      };
+      if (Number.isFinite(Number(reelDurationSeconds)) && Number(reelDurationSeconds) > 0) {
+        const capSec = Number(reelDurationSeconds);
+        audio.ontimeupdate = () => {
+          if (audio.currentTime >= capSec) {
+            stopPreview();
+          }
+        };
+      }
+
       audioRef.current = audio;
       await audio.play();
       setPlayingId(track.id);
     } catch {
+      stopPreview();
       setError('Audio preview blocked by browser autoplay policy or unavailable.');
-      setPlayingId(null);
     }
+  };
+
+  const handleClose = () => {
+    stopPreview();
+    onClose?.();
+  };
+
+  const handleSelectOriginalAudio = () => {
+    stopPreview();
+    onSelectTrack?.(null);
+    onClose?.();
   };
 
   return (
@@ -103,7 +187,7 @@ export function AudioPickerModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close audio catalog"
             className="rounded-full p-1 hover:bg-white/10"
           >
@@ -111,14 +195,26 @@ export function AudioPickerModal({
           </button>
         </div>
 
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search tracks or genre..."
-          aria-label="Search audio tracks"
-          className="mt-3 w-full rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-xs text-white focus:border-[var(--accent-primary)] focus:outline-none"
-        />
+        <div className="mt-3 flex items-center gap-2">
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search tracks or genre..."
+            aria-label="Search audio tracks"
+            className="w-full rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-xs text-white focus:border-[var(--accent-primary)] focus:outline-none"
+          />
+          {selectedTrack && (
+            <button
+              type="button"
+              onClick={handleSelectOriginalAudio}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/20 bg-white/5 px-2.5 py-2 text-[11px] font-medium text-zinc-200 hover:bg-white/10"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              Original Audio
+            </button>
+          )}
+        </div>
 
         {!isWebAudioSupported() && (
           <p className="mt-2 text-[11px] text-amber-300">
@@ -162,7 +258,9 @@ export function AudioPickerModal({
               onChange={(e) => {
                 const v = Number(e.target.value);
                 mixerRef.current?.setMusicGain(v);
-                if (audioRef.current) audioRef.current.volume = v;
+                if (audioRef.current && !routedThroughWebAudioRef.current) {
+                  audioRef.current.volume = v;
+                }
                 onVolumeChange?.({ videoVolume, musicVolume: v });
               }}
               className="mt-1 w-full"
@@ -170,7 +268,11 @@ export function AudioPickerModal({
           </div>
         </div>
 
-        {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
+        {error && (
+          <p role="alert" className="mt-2 text-xs text-red-300">
+            {error}
+          </p>
+        )}
 
         <div className="my-3 flex-1 space-y-2 overflow-y-auto text-xs">
           {loading ? (
@@ -183,14 +285,22 @@ export function AudioPickerModal({
               return (
                 <div
                   key={track.id}
+                  data-selected={active ? 'true' : 'false'}
                   className={`flex items-center justify-between rounded-xl border p-2.5 ${
                     active
                       ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15'
                       : 'border-white/10 bg-black/40'
                   }`}
                 >
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold">{track.title}</p>
+                  <div className="min-w-0 pr-2">
+                    <div className="flex items-center gap-1.5">
+                      <p className="truncate font-semibold">{track.title}</p>
+                      {active && (
+                        <span className="rounded bg-[var(--accent-primary)]/30 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                          Selected
+                        </span>
+                      )}
+                    </div>
                     <p className="truncate text-[11px] text-zinc-400">
                       {track.artist} · {track.genre} · {track.duration_seconds}s
                     </p>
@@ -199,7 +309,9 @@ export function AudioPickerModal({
                     <button
                       type="button"
                       onClick={() => togglePreview(track)}
-                      aria-label={`Preview ${track.title}`}
+                      aria-label={
+                        playingId === track.id ? `Pause ${track.title}` : `Preview ${track.title}`
+                      }
                       className="rounded-lg bg-white/10 p-1.5"
                     >
                       {playingId === track.id ? (
@@ -211,12 +323,13 @@ export function AudioPickerModal({
                     <button
                       type="button"
                       onClick={() => {
+                        stopPreview();
                         onSelectTrack?.(track);
                         onClose?.();
                       }}
                       className="rounded-lg bg-[var(--accent-primary)] px-2.5 py-1 font-semibold text-white"
                     >
-                      Use
+                      {active ? 'Using' : 'Use'}
                     </button>
                   </div>
                 </div>

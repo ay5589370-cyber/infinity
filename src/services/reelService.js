@@ -143,6 +143,33 @@ async function invokeFunctionWithStatus(client, fnName, body) {
   throw wrapped;
 }
 
+function isAlreadyExistsStorageError(err) {
+  const code = String(err?.statusCode ?? err?.status ?? '');
+  const msg = String(err?.message ?? '');
+  return code === '409' || /already exists/i.test(msg);
+}
+
+async function verifyExistingStorageObject(client, bucket, objectPath, expectedSize, expectedMime) {
+  if (!bucket || !objectPath || typeof client.storage.from(bucket).list !== 'function') {
+    return false;
+  }
+  const idx = objectPath.lastIndexOf('/');
+  const folder = idx >= 0 ? objectPath.slice(0, idx) : '';
+  const filename = idx >= 0 ? objectPath.slice(idx + 1) : objectPath;
+  const { data, error } = await client.storage.from(bucket).list(folder, {
+    limit: 20,
+    search: filename,
+  });
+  if (error || !Array.isArray(data)) return false;
+  const match = data.find((item) => item?.name === filename);
+  if (!match) return false;
+  const size = Number(match?.metadata?.size ?? -1);
+  const mime = String(match?.metadata?.mimetype ?? '');
+  if (size !== Number(expectedSize)) return false;
+  if (mime && expectedMime && mime !== expectedMime) return false;
+  return true;
+}
+
 export const reelService = {
   async reserveUpload({ idempotencyKey, mimeType, durationSeconds, byteSize }) {
     const client = assertClient();
@@ -173,6 +200,7 @@ export const reelService = {
     durationSeconds,
     caption = '',
     audioTitle = 'Original Audio',
+    audioTrackId = null,
     commentsDisabled = false,
     idempotencyKey,
     onStageChange,
@@ -199,7 +227,18 @@ export const reelService = {
         contentType: 'image/webp',
         upsert: false,
       });
-    if (thumbErr) throw thumbErr;
+    if (thumbErr) {
+      const thumbOk =
+        isAlreadyExistsStorageError(thumbErr) &&
+        (await verifyExistingStorageObject(
+          client,
+          session.thumbnail_bucket,
+          session.thumbnail_path,
+          thumbnailBlob.size,
+          'image/webp'
+        ));
+      if (!thumbOk) throw thumbErr;
+    }
 
     onStageChange?.('uploading_video');
     if (file.size <= CONTENT_LIMITS.TUS_THRESHOLD_BYTES) {
@@ -209,7 +248,18 @@ export const reelService = {
           contentType: file.type,
           upsert: false,
         });
-      if (vidErr) throw vidErr;
+      if (vidErr) {
+        const vidOk =
+          isAlreadyExistsStorageError(vidErr) &&
+          (await verifyExistingStorageObject(
+            client,
+            session.storage_bucket,
+            session.object_path,
+            file.size,
+            file.type
+          ));
+        if (!vidOk) throw vidErr;
+      }
       onProgress?.(100);
     } else {
       const initRes = await invokeFunctionWithStatus(client, 'init-reel-tus-upload', {
@@ -229,22 +279,38 @@ export const reelService = {
       });
     }
 
+    const published = await this.finalizeUploadedSession({
+      sessionId: session.id,
+      caption,
+      audioTitle,
+      audioTrackId,
+      commentsDisabled,
+      onStageChange,
+    });
+    return { session, published };
+  },
+
+  async finalizeUploadedSession({
+    sessionId,
+    caption = '',
+    audioTitle = 'Original Audio',
+    audioTrackId = null,
+    commentsDisabled = false,
+    onStageChange,
+  }) {
+    const client = assertClient();
     onStageChange?.('verifying');
     try {
-      const published = await invokeFunctionWithStatus(
-        client,
-        'verify-and-finalize-reel',
-        {
-          sessionId: session.id,
-          caption,
-          audioTitle,
-          commentsDisabled,
-        }
-      );
-      return { session, published };
+      return await invokeFunctionWithStatus(client, 'verify-and-finalize-reel', {
+        sessionId,
+        caption,
+        audioTitle,
+        audioTrackId: audioTrackId ?? null,
+        commentsDisabled,
+      });
     } catch (err) {
       if (Number(err?.status) === 422) {
-        await this.releaseAndCleanupSession(session.id).catch(() => null);
+        await this.releaseAndCleanupSession(sessionId).catch(() => null);
       }
       throw err;
     }

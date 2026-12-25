@@ -27,8 +27,10 @@ export interface VerifyFinalizeDeps {
     userId: string;
     caption: string;
     audioTitle: string;
+    audioTrackId: string | null;
     commentsDisabled: boolean;
   }) => Promise<{ ok: boolean; reel_id?: string; idempotent?: boolean; reason?: string }>;
+  validateAudioTrack?: (audioTrackId: string) => Promise<boolean>;
   markCleanupPending: (sessionId: string, userId: string, reason: string) => Promise<void>;
 }
 
@@ -37,6 +39,7 @@ export interface VerifyFinalizeInput {
   sessionId: string;
   caption?: string;
   audioTitle?: string;
+  audioTrackId?: string | null;
   commentsDisabled?: boolean;
 }
 
@@ -65,6 +68,33 @@ export async function handleVerifyAndFinalizeReel(
 ): Promise<VerifyFinalizeResult> {
   if (!input.sessionId) {
     return { status: 400, body: { error: "sessionId is required" } };
+  }
+
+  const normalizedAudioTrackId =
+    typeof input.audioTrackId === "string" && input.audioTrackId.trim()
+      ? input.audioTrackId.trim()
+      : null;
+
+  if (
+    normalizedAudioTrackId &&
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      normalizedAudioTrackId,
+    )
+  ) {
+    return { status: 400, body: { error: "Invalid audioTrackId" } };
+  }
+
+  if (normalizedAudioTrackId && deps.validateAudioTrack) {
+    const validTrack = await deps.validateAudioTrack(normalizedAudioTrackId);
+    if (!validTrack) {
+      return {
+        status: 422,
+        body: {
+          error: "Selected audio track is unavailable or inactive",
+          code: "AUDIO_TRACK_UNAVAILABLE",
+        },
+      };
+    }
   }
 
   const session = await deps.getSession(input.sessionId);
@@ -149,11 +179,21 @@ export async function handleVerifyAndFinalizeReel(
     sessionId: input.sessionId,
     userId: input.userId,
     caption: input.caption ?? "",
-    audioTitle: input.audioTitle ?? "Original Audio",
+    audioTitle: normalizedAudioTrackId ? (input.audioTitle ?? "Original Audio") : "Original Audio",
+    audioTrackId: normalizedAudioTrackId,
     commentsDisabled: Boolean(input.commentsDisabled),
   });
 
   if (!published.ok) {
+    if (published.reason === "invalid_or_inactive_audio_track") {
+      return {
+        status: 422,
+        body: {
+          error: "Selected audio track is unavailable or inactive",
+          code: "AUDIO_TRACK_UNAVAILABLE",
+        },
+      };
+    }
     return { status: 409, body: { error: `Could not commit publication (${published.reason ?? "conflict"})` } };
   }
 

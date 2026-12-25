@@ -55,6 +55,9 @@ Deno.serve(async (req: Request) => {
       sessionId: String(body.sessionId ?? ""),
       caption: typeof body.caption === "string" ? body.caption : "",
       audioTitle: typeof body.audioTitle === "string" ? body.audioTitle : "Original Audio",
+      audioTrackId: typeof body.audioTrackId === "string" && body.audioTrackId.trim()
+        ? body.audioTrackId.trim()
+        : null,
       commentsDisabled: Boolean(body.commentsDisabled),
     },
     {
@@ -98,6 +101,15 @@ Deno.serve(async (req: Request) => {
         if (error) throw new Error(error.message);
         return data as { ok: boolean; reason?: string };
       },
+      validateAudioTrack: async (audioTrackId) => {
+        const { data, error } = await adminClient
+          .from("audio_tracks")
+          .select("id, is_active")
+          .eq("id", audioTrackId)
+          .maybeSingle();
+        if (error) throw new Error(error.message);
+        return Boolean(data && data.is_active === true);
+      },
       commitPublication: async (p) => {
         const { data, error } = await adminClient.rpc("_internal_commit_reel_publication", {
           p_session_id: p.sessionId,
@@ -105,6 +117,7 @@ Deno.serve(async (req: Request) => {
           p_caption: p.caption,
           p_audio_title: p.audioTitle,
           p_comments_disabled: p.commentsDisabled,
+          p_audio_track_id: p.audioTrackId,
         });
         if (error) throw new Error(error.message);
         return data as { ok: boolean; reel_id?: string; idempotent?: boolean; reason?: string };
