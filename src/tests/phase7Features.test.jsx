@@ -199,6 +199,14 @@ describe('Phase 7 — Stage 7B Audio Catalog & Mixer', () => {
       expect.objectContaining({ id: 'a1', title: 'Midnight Pulse' })
     );
   });
+
+  it('enforces verify_jwt = true for cleanup-expired-stories in supabase/config.toml', async () => {
+    const fs = await import('node:fs');
+    const toml = fs.readFileSync('supabase/config.toml', 'utf8');
+    expect(toml).toMatch(
+      /\[functions\.cleanup-expired-stories\][\s\S]*verify_jwt\s*=\s*true/
+    );
+  });
 });
 
 describe('Phase 7 — Stage 7C Explore & Hashtag Discovery', () => {

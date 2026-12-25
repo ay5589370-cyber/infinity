@@ -75,6 +75,10 @@ export function AudioPickerModal({
       const audio = new Audio(url);
       audio.volume = musicVolume;
       audio.onended = () => setPlayingId(null);
+      audio.onerror = () => {
+        setError('Audio preview unavailable for this track.');
+        setPlayingId(null);
+      };
       audioRef.current = audio;
       await audio.play();
       setPlayingId(track.id);

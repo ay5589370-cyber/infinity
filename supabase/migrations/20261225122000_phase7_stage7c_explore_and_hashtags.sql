@@ -28,7 +28,8 @@ BEGIN
   RETURN QUERY
   SELECT h.id, h.tag, h.usage_count
   FROM public.hashtags h
-  WHERE v_q = '' OR h.tag ILIKE '%' || v_q || '%'
+  WHERE h.usage_count > 0
+    AND (v_q = '' OR h.tag ILIKE '%' || v_q || '%')
   ORDER BY h.usage_count DESC, h.tag ASC
   LIMIT v_limit;
 END;

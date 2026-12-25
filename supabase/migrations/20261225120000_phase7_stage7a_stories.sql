@@ -99,7 +99,7 @@ CREATE POLICY story_views_select_policy
 CREATE TABLE IF NOT EXISTS public.story_reactions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   story_id uuid NOT NULL REFERENCES public.stories(id) ON DELETE CASCADE,
-  user_id uuid NOT NULL DEFAULT (select auth.uid()) REFERENCES public.profiles(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES public.profiles(id) ON DELETE CASCADE,
   reaction text NOT NULL CHECK (reaction IN ('heart', 'fire', 'laugh', 'wow', 'clap')),
   created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
   CONSTRAINT story_reactions_unique UNIQUE (story_id, user_id)
@@ -149,8 +149,28 @@ CREATE POLICY story_reactions_update_policy
   ON public.story_reactions
   FOR UPDATE
   TO authenticated
-  USING (user_id = (select auth.uid()) AND private.is_active_user((select auth.uid())))
-  WITH CHECK (user_id = (select auth.uid()) AND private.is_active_user((select auth.uid())));
+  USING (
+    user_id = (select auth.uid())
+    AND private.is_active_user((select auth.uid()))
+    AND EXISTS (
+      SELECT 1 FROM public.stories s
+      WHERE s.id = story_id
+        AND s.status = 'active'
+        AND s.expires_at > pg_catalog.now()
+        AND private.can_view_user_content((select auth.uid()), s.user_id)
+    )
+  )
+  WITH CHECK (
+    user_id = (select auth.uid())
+    AND private.is_active_user((select auth.uid()))
+    AND EXISTS (
+      SELECT 1 FROM public.stories s
+      WHERE s.id = story_id
+        AND s.status = 'active'
+        AND s.expires_at > pg_catalog.now()
+        AND private.can_view_user_content((select auth.uid()), s.user_id)
+    )
+  );
 
 CREATE POLICY story_reactions_delete_policy
   ON public.story_reactions
@@ -525,9 +545,10 @@ BEGIN
   RETURN QUERY
   SELECT s.id, s.storage_bucket, s.object_path, s.thumbnail_bucket, s.thumbnail_path
   FROM public.stories s
-  WHERE s.status = 'active'
-    AND s.is_archived = false
-    AND s.expires_at <= pg_catalog.now()
+  WHERE (
+    (s.status = 'active' AND s.is_archived = false AND s.expires_at <= pg_catalog.now())
+    OR s.status IN ('deleted_by_user', 'deleted_by_admin')
+  )
   ORDER BY s.expires_at ASC
   LIMIT v_limit;
 END;
@@ -547,9 +568,10 @@ BEGIN
   UPDATE public.stories
   SET status = 'expired_cleaned'
   WHERE id = p_story_id
-    AND status = 'active'
-    AND is_archived = false
-    AND expires_at <= pg_catalog.now();
+    AND (
+      (status = 'active' AND is_archived = false AND expires_at <= pg_catalog.now())
+      OR status IN ('deleted_by_user', 'deleted_by_admin')
+    );
   RETURN FOUND;
 END;
 $$;
