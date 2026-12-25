@@ -229,7 +229,7 @@ describe('Infinity Phase 1–2 Shell, Theme, Auth & Routing', () => {
     ['/settings', 'Settings'],
     ['/settings/blocked-users', 'Blocked Users'],
     ['/create/post', 'New Photo Post'],
-    ['/create/story', 'Create Story'],
+    ['/create/story', 'New Story'],
     ['/create/reel', 'New Reel'],
     ['/messages', 'Messages'],
     ['/admin', 'Admin Overview'],

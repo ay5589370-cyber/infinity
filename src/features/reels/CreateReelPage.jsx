@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Film, Loader2, XCircle } from 'lucide-react';
+import { Film, Loader2, Music, XCircle } from 'lucide-react';
 import { CONTENT_LIMITS, ROUTES } from '../../config/constants.js';
 import {
   DEFAULT_EDIT_STATE,
@@ -11,6 +11,7 @@ import {
   captureAndCompressThumbnail,
   probeVideoMetadata,
 } from '../../utils/reelMediaUtils.js';
+import { AudioPickerModal } from './components/AudioPickerModal.jsx';
 import { ReelCaptureStage } from './components/ReelCaptureStage.jsx';
 import { ReelEditorStage } from './components/ReelEditorStage.jsx';
 import { ReelToast } from './components/ReelToast.jsx';
@@ -33,6 +34,9 @@ export function CreateReelPage() {
   const [thumbBlob, setThumbBlob] = useState(null);
   const [caption, setCaption] = useState('');
   const [audioTitle, setAudioTitle] = useState('Original Audio');
+  const [audioPickerOpen, setAudioPickerOpen] = useState(false);
+  const [selectedAudioTrack, setSelectedAudioTrack] = useState(null);
+  const [audioVolumes, setAudioVolumes] = useState({ videoVolume: 1, musicVolume: 0.7 });
   const [commentsDisabled, setCommentsDisabled] = useState(false);
   const [stage, setStage] = useState('idle');
   const [progress, setProgress] = useState(0);
@@ -276,9 +280,20 @@ export function CreateReelPage() {
               </div>
 
               <div>
-                <label htmlFor="reel-audio" className="block text-xs font-medium text-zinc-300">
-                  Audio Title
-                </label>
+                <div className="flex items-center justify-between">
+                  <label htmlFor="reel-audio" className="block text-xs font-medium text-zinc-300">
+                    Audio Title
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setAudioPickerOpen(true)}
+                    disabled={isBusy}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-primary)] hover:underline"
+                  >
+                    <Music className="h-3.5 w-3.5" aria-hidden="true" />
+                    Browse Audio
+                  </button>
+                </div>
                 <input
                   id="reel-audio"
                   type="text"
@@ -289,6 +304,19 @@ export function CreateReelPage() {
                   className="mt-1 w-full rounded-xl border border-white/15 bg-black/50 px-3 py-2 text-sm text-white focus:border-[var(--accent-primary)] focus:outline-none"
                 />
               </div>
+
+              <AudioPickerModal
+                open={audioPickerOpen}
+                selectedTrack={selectedAudioTrack}
+                videoVolume={audioVolumes.videoVolume}
+                musicVolume={audioVolumes.musicVolume}
+                onSelectTrack={(track) => {
+                  setSelectedAudioTrack(track);
+                  setAudioTitle(`${track.title} · ${track.artist}`);
+                }}
+                onVolumeChange={setAudioVolumes}
+                onClose={() => setAudioPickerOpen(false)}
+              />
 
               <label className="flex items-center gap-2 text-xs text-zinc-300">
                 <input

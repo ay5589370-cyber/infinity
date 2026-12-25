@@ -22,6 +22,7 @@ import { PostDetailPage } from './features/posts/PostDetailPage.jsx';
 import { CreatePostPage } from './features/posts/CreatePostPage.jsx';
 import { ReelsFeedPage } from './features/reels/ReelsFeedPage.jsx';
 import { CreateReelPage } from './features/reels/CreateReelPage.jsx';
+import { CreateStoryPage } from './features/stories/CreateStoryPage.jsx';
 import { LoginPage } from './features/auth/LoginPage.jsx';
 import { SignupPage } from './features/auth/SignupPage.jsx';
 import { ForgotPasswordPage } from './features/auth/ForgotPasswordPage.jsx';
@@ -40,7 +41,6 @@ import { FollowRequestsPage } from './features/social/pages/FollowRequestsPage.j
 import { BlockedUsersPage } from './features/social/pages/BlockedUsersPage.jsx';
 import {
   ChatThreadPlaceholderPage,
-  CreatePlaceholderPage,
   MessagesInboxPlaceholderPage,
   NotificationsPlaceholderPage,
   StatusPlaceholderPage,
@@ -253,7 +253,7 @@ export function AppRoutes() {
         >
           <Route
             path={ROUTES.CREATE_STORY}
-            element={<CreatePlaceholderPage kind="story" />}
+            element={<CreateStoryPage />}
           />
           <Route
             path={ROUTES.CREATE_REEL}

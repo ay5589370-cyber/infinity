@@ -9,6 +9,7 @@ import {
   postService,
 } from '../../services/postService.js';
 import { PostCard } from './components/PostCard.jsx';
+import { StoriesTray } from '../stories/components/StoriesTray.jsx';
 
 function collectPostMediaTargets(posts) {
   const targets = [];
@@ -155,6 +156,8 @@ export function HomeFeedPage() {
           New Post
         </Link>
       </div>
+
+      <StoriesTray />
 
       {notice && (
         <div
