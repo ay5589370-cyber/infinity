@@ -197,7 +197,7 @@ describe('Infinity Phase 1–2 Shell, Theme, Auth & Routing', () => {
     expect(
       screen.queryByRole('navigation', { name: 'Primary mobile navigation' })
     ).not.toBeInTheDocument();
-    expect(screen.getByText('Chat Thread (thread-1)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Loading conversation')).toBeInTheDocument();
   });
 
   it('redirects unauthenticated protected navigation to /login?redirect=...', async () => {

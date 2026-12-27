@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   BadgeCheck,
   Bookmark,
   Film,
   Grid3X3,
   Lock,
+  MessageCircle,
   Settings,
   Shield,
   ShieldOff,
@@ -14,6 +15,7 @@ import {
 import { ROUTES } from '../../config/constants.js';
 import { useAuth } from '../../core/auth/useAuth.js';
 import { profileService } from '../../services/profileService.js';
+import { messagingService } from '../../services/messagingService.js';
 import { ConfirmActionDialog } from '../social/components/ConfirmActionDialog.jsx';
 import { FollowButton } from '../social/components/FollowButton.jsx';
 import { useRelationship } from '../social/hooks/useRelationship.js';
@@ -30,6 +32,7 @@ function sanitizeWebsiteUrl(rawUrl) {
 
 export function ProfilePage({ isOwn = false }) {
   const { username } = useParams();
+  const navigate = useNavigate();
   const { profile: ownProfile, isAdmin } = useAuth();
   const [viewedProfile, setViewedProfile] = useState(null);
   const [loading, setLoading] = useState(!isOwn);
@@ -37,6 +40,8 @@ export function ProfilePage({ isOwn = false }) {
   const [activeTab, setActiveTab] = useState('posts');
   const [showBlockConfirm, setShowBlockConfirm] = useState(false);
   const [justBlockedUsername, setJustBlockedUsername] = useState('');
+  const [startingMessage, setStartingMessage] = useState(false);
+  const [messageError, setMessageError] = useState('');
   const profileReqSeqRef = useRef(0);
 
   const isViewingSelf =
@@ -416,15 +421,52 @@ export function ProfilePage({ isOwn = false }) {
                 relationshipState={relationshipState}
               />
               {!relationshipState.relationship.isBlockedByMe && (
-                <button
-                  type="button"
-                  disabled={relationshipState.isSubmitting}
-                  onClick={() => setShowBlockConfirm(true)}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--status-danger)] hover:text-[var(--status-danger)] disabled:opacity-60"
+                <>
+                  {relationshipState.relationship.isFollowing &&
+                    relationshipState.relationship.isFollowedBy && (
+                      <button
+                        type="button"
+                        disabled={startingMessage || relationshipState.isSubmitting}
+                        onClick={async () => {
+                          if (startingMessage) return;
+                          setStartingMessage(true);
+                          setMessageError('');
+                          try {
+                            const convId = await messagingService.getOrCreateConversation(
+                              targetProfile.id
+                            );
+                            navigate(`${ROUTES.MESSAGES}/${encodeURIComponent(convId)}`);
+                          } catch (err) {
+                            setMessageError(
+                              err?.message || 'Unable to start conversation.'
+                            );
+                            setStartingMessage(false);
+                          }
+                        }}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] disabled:opacity-60"
+                      >
+                        <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                        <span>{startingMessage ? 'Opening...' : 'Message'}</span>
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    disabled={relationshipState.isSubmitting}
+                    onClick={() => setShowBlockConfirm(true)}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--status-danger)] hover:text-[var(--status-danger)] disabled:opacity-60"
+                  >
+                    <ShieldOff className="h-4 w-4" aria-hidden="true" />
+                    <span>Block</span>
+                  </button>
+                </>
+              )}
+              {messageError && (
+                <p
+                  role="alert"
+                  className="w-full text-xs text-[var(--status-danger)]"
                 >
-                  <ShieldOff className="h-4 w-4" aria-hidden="true" />
-                  <span>Block</span>
-                </button>
+                  {messageError}
+                </p>
               )}
             </>
           )}

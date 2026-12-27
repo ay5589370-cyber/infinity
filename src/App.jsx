@@ -40,11 +40,11 @@ import {
 import { FollowRequestsPage } from './features/social/pages/FollowRequestsPage.jsx';
 import { BlockedUsersPage } from './features/social/pages/BlockedUsersPage.jsx';
 import {
-  ChatThreadPlaceholderPage,
-  MessagesInboxPlaceholderPage,
   NotificationsPlaceholderPage,
   StatusPlaceholderPage,
 } from './features/common/RoutePlaceholders.jsx';
+import { MessagesInboxPage } from './features/messaging/MessagesInboxPage.jsx';
+import { ConversationPage } from './features/messaging/ConversationPage.jsx';
 
 const AdminPlaceholderLayout = lazy(() =>
   import('./features/admin/AdminPlaceholderLayout.jsx').then((m) => ({
@@ -93,7 +93,7 @@ export function AppRoutes() {
           <Route path={ROUTES.PROFILE} element={<ProfilePage isOwn />} />
           <Route
             path={ROUTES.MESSAGES}
-            element={<MessagesInboxPlaceholderPage />}
+            element={<MessagesInboxPage />}
           />
         </Route>
 
@@ -217,7 +217,7 @@ export function AppRoutes() {
         >
           <Route
             path={ROUTES.MESSAGE_THREAD}
-            element={<ChatThreadPlaceholderPage />}
+            element={<ConversationPage />}
           />
         </Route>
 
