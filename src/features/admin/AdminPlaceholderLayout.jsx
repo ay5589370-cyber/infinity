@@ -10,7 +10,7 @@ const ADMIN_TABS = [
   { label: 'Settings', to: ROUTES.ADMIN_SETTINGS },
 ];
 
-export function AdminPlaceholderLayout() {
+export function AdminLayout() {
   return (
     <div className="min-h-[100dvh] bg-[var(--bg-primary)] text-[var(--text-primary)]">
       <header className="safe-top border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
@@ -21,7 +21,7 @@ export function AdminPlaceholderLayout() {
               aria-hidden="true"
             />
             <span className="text-sm font-bold">
-              Infinity Admin Console (UI Placeholder)
+              Infinity Admin Console
             </span>
           </div>
           <Link

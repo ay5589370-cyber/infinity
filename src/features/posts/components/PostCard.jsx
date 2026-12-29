@@ -4,6 +4,7 @@ import {
   Bookmark,
   ChevronLeft,
   ChevronRight,
+  Flag,
   Heart,
   MessageCircle,
   Send,
@@ -16,6 +17,7 @@ import {
   mapPostError,
   postService,
 } from '../../../services/postService.js';
+import { ReportModal } from '../../reports/ReportModal.jsx';
 
 export function PostCard({
   post,
@@ -35,6 +37,7 @@ export function PostCard({
   const [commentText, setCommentText] = useState('');
   const [submittingComment, setSubmittingComment] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [reportTarget, setReportTarget] = useState(null);
 
   const mediaList = Array.isArray(post.media) ? post.media : [];
   const activeMedia = mediaList[slideIndex] ?? mediaList[0] ?? null;
@@ -238,17 +241,35 @@ export function PostCard({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onSaveToggle?.(post)}
-            aria-label={post.viewer_has_saved ? 'Unsave post' : 'Save post'}
-            className="text-[var(--text-primary)]"
-          >
-            <Bookmark
-              className={`h-5 w-5 ${post.viewer_has_saved ? 'fill-current' : ''}`}
-              aria-hidden="true"
-            />
-          </button>
+          <div className="flex items-center gap-3">
+            {!isOwner && currentUserId && (
+              <button
+                type="button"
+                onClick={() =>
+                  setReportTarget({
+                    targetType: 'post',
+                    targetId: post.id,
+                    targetLabel: post.author_username ? `@${post.author_username}'s post` : 'post',
+                  })
+                }
+                aria-label="Report post"
+                className="text-[var(--text-muted)] transition hover:text-amber-300"
+              >
+                <Flag className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onSaveToggle?.(post)}
+              aria-label={post.viewer_has_saved ? 'Unsave post' : 'Save post'}
+              className="text-[var(--text-primary)]"
+            >
+              <Bookmark
+                className={`h-5 w-5 ${post.viewer_has_saved ? 'fill-current' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
         </div>
 
         {post.caption && (
@@ -330,9 +351,27 @@ export function PostCard({
                     key={c.id}
                     className="rounded-xl bg-[var(--bg-primary)] p-2.5"
                   >
-                    <span className="font-semibold">
-                      @{c.author_username || 'user'}
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold">
+                        @{c.author_username || 'user'}
+                      </span>
+                      {currentUserId && c.user_id !== currentUserId && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReportTarget({
+                              targetType: 'comment',
+                              targetId: c.id,
+                              targetLabel: `@${c.author_username || 'user'}'s comment`,
+                            })
+                          }
+                          aria-label={`Report comment by @${c.author_username || 'user'}`}
+                          className="text-[var(--text-muted)] hover:text-amber-300"
+                        >
+                          <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                     <p className="mt-0.5 text-[var(--text-primary)]">{c.body}</p>
                   </div>
                 ))
@@ -362,6 +401,15 @@ export function PostCard({
           </div>
         </div>
       )}
+
+      <ReportModal
+        open={Boolean(reportTarget)}
+        targetType={reportTarget?.targetType}
+        targetId={reportTarget?.targetId}
+        targetLabel={reportTarget?.targetLabel}
+        onClose={() => setReportTarget(null)}
+        onSubmitted={() => onNotify?.('Report submitted.')}
+      />
     </article>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Eye, Pause, Play, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, Flag, Pause, Play, Trash2, X } from 'lucide-react';
 import { storyService } from '../../../services/storyService.js';
+import { ReportModal } from '../../reports/ReportModal.jsx';
 
 const REACTIONS = [
   { id: 'heart', label: '❤️' },
@@ -25,6 +26,7 @@ export function StoryViewerModal({
   const [viewers, setViewers] = useState([]);
   const [loadingViewers, setLoadingViewers] = useState(false);
   const [error, setError] = useState('');
+  const [showReportModal, setShowReportModal] = useState(false);
 
   const active = stories[index] ?? null;
   const isOwner = Boolean(currentUserId && active?.user_id === currentUserId);
@@ -126,6 +128,19 @@ export function StoryViewerModal({
                   <Pause className="h-4 w-4" aria-hidden="true" />
                 )}
               </button>
+              {!isOwner && currentUserId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaused(true);
+                    setShowReportModal(true);
+                  }}
+                  aria-label="Report story"
+                  className="rounded-full bg-black/50 p-1.5 text-amber-300"
+                >
+                  <Flag className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
               {isOwner && (
                 <button
                   type="button"
@@ -256,6 +271,17 @@ export function StoryViewerModal({
           </div>
         )}
       </div>
+
+      <ReportModal
+        open={showReportModal}
+        targetType="story"
+        targetId={active.id}
+        targetLabel={active.username ? `@${active.username}'s story` : 'story'}
+        onClose={() => {
+          setShowReportModal(false);
+          setPaused(false);
+        }}
+      />
     </div>
   );
 }

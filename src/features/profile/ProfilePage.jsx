@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   Bookmark,
   Film,
+  Flag,
   Grid3X3,
   Lock,
   MessageCircle,
@@ -16,6 +17,7 @@ import { ROUTES } from '../../config/constants.js';
 import { useAuth } from '../../core/auth/useAuth.js';
 import { profileService } from '../../services/profileService.js';
 import { messagingService } from '../../services/messagingService.js';
+import { ReportModal } from '../reports/ReportModal.jsx';
 import { ConfirmActionDialog } from '../social/components/ConfirmActionDialog.jsx';
 import { FollowButton } from '../social/components/FollowButton.jsx';
 import { useRelationship } from '../social/hooks/useRelationship.js';
@@ -90,9 +92,12 @@ export function ProfilePage({ isOwn = false }) {
     [loadOtherProfile]
   );
 
+  const [showReportModal, setShowReportModal] = useState(false);
+
   useEffect(() => {
     setJustBlockedUsername('');
     setShowBlockConfirm(false);
+    setShowReportModal(false);
     loadOtherProfile();
   }, [loadOtherProfile]);
 
@@ -458,6 +463,15 @@ export function ProfilePage({ isOwn = false }) {
                     <ShieldOff className="h-4 w-4" aria-hidden="true" />
                     <span>Block</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowReportModal(true)}
+                    aria-label="Report user"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-amber-500/50 hover:text-amber-300"
+                  >
+                    <Flag className="h-4 w-4" aria-hidden="true" />
+                    <span>Report</span>
+                  </button>
                 </>
               )}
               {messageError && (
@@ -537,6 +551,14 @@ export function ProfilePage({ isOwn = false }) {
             setJustBlockedUsername(blockedUsername);
           }
         }}
+      />
+
+      <ReportModal
+        open={showReportModal}
+        targetType="user"
+        targetId={targetProfile.id}
+        targetLabel={`@${targetProfile.username}`}
+        onClose={() => setShowReportModal(false)}
       />
     </div>
   );

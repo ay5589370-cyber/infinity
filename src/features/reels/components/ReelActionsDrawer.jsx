@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Bookmark,
+  Flag,
   Heart,
   MessageCircle,
   Send,
@@ -9,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { mapReelError, reelService } from '../../../services/reelService.js';
+import { ReportModal } from '../../reports/ReportModal.jsx';
 
 export function ReelActionsDrawer({
   reel,
@@ -24,6 +26,7 @@ export function ReelActionsDrawer({
   const [commentText, setCommentText] = useState('');
   const [submittingComment, setSubmittingComment] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
 
   const isOwner = Boolean(currentUserId && reel.user_id === currentUserId);
 
@@ -145,6 +148,18 @@ export function ReelActionsDrawer({
           <span className="text-xs font-medium">Share</span>
         </button>
 
+        {!isOwner && currentUserId && (
+          <button
+            type="button"
+            onClick={() => setShowReportModal(true)}
+            aria-label="Report Reel"
+            className="flex flex-col items-center gap-1 text-white/80 hover:text-amber-300"
+          >
+            <Flag className="h-6 w-6" aria-hidden="true" />
+            <span className="text-xs font-medium">Report</span>
+          </button>
+        )}
+
         {isOwner && (
           <button
             type="button"
@@ -253,6 +268,15 @@ export function ReelActionsDrawer({
           </div>
         </div>
       )}
+
+      <ReportModal
+        open={showReportModal}
+        targetType="reel"
+        targetId={reel.id}
+        targetLabel={reel.author_username ? `@${reel.author_username}'s reel` : 'reel'}
+        onClose={() => setShowReportModal(false)}
+        onSubmitted={() => onNotify?.('Report submitted.')}
+      />
     </>
   );
 }

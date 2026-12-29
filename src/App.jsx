@@ -44,9 +44,34 @@ import { NotificationsPage } from './features/notifications/NotificationsPage.js
 import { MessagesInboxPage } from './features/messaging/MessagesInboxPage.jsx';
 import { ConversationPage } from './features/messaging/ConversationPage.jsx';
 
-const AdminPlaceholderLayout = lazy(() =>
+const AdminLayout = lazy(() =>
   import('./features/admin/AdminPlaceholderLayout.jsx').then((m) => ({
-    default: m.AdminPlaceholderLayout,
+    default: m.AdminLayout || m.AdminPlaceholderLayout,
+  }))
+);
+const AdminDashboardPage = lazy(() =>
+  import('./features/admin/AdminDashboardPage.jsx').then((m) => ({
+    default: m.AdminDashboardPage,
+  }))
+);
+const AdminUsersPage = lazy(() =>
+  import('./features/admin/AdminUsersPage.jsx').then((m) => ({
+    default: m.AdminUsersPage,
+  }))
+);
+const AdminReportsPage = lazy(() =>
+  import('./features/admin/AdminReportsPage.jsx').then((m) => ({
+    default: m.AdminReportsPage,
+  }))
+);
+const AdminLogsPage = lazy(() =>
+  import('./features/admin/AdminLogsPage.jsx').then((m) => ({
+    default: m.AdminLogsPage,
+  }))
+);
+const AdminSettingsPage = lazy(() =>
+  import('./features/admin/AdminSettingsPage.jsx').then((m) => ({
+    default: m.AdminSettingsPage,
   }))
 );
 
@@ -271,60 +296,15 @@ export function AppRoutes() {
                   </div>
                 }
               >
-                <AdminPlaceholderLayout />
+                <AdminLayout />
               </Suspense>
             }
           >
-            <Route
-              index
-              element={
-                <PlaceholderPage
-                  title="Admin Overview"
-                  badge="Admin UI Shell"
-                  description="Platform KPIs and moderation queues will be implemented in Phase 10."
-                />
-              }
-            />
-            <Route
-              path="users"
-              element={
-                <PlaceholderPage
-                  title="User Moderation"
-                  badge="Admin UI Shell"
-                  description="User search, suspension, and Admin demotion controls arrive in Phase 10."
-                />
-              }
-            />
-            <Route
-              path="reports"
-              element={
-                <PlaceholderPage
-                  title="Reports Queue"
-                  badge="Admin UI Shell"
-                  description="Reported content review and moderation actions arrive in Phase 10."
-                />
-              }
-            />
-            <Route
-              path="logs"
-              element={
-                <PlaceholderPage
-                  title="Audit Logs"
-                  badge="Admin UI Shell"
-                  description="Immutable moderation_logs viewer arrives in Phase 10."
-                />
-              }
-            />
-            <Route
-              path="settings"
-              element={
-                <PlaceholderPage
-                  title="Platform Settings"
-                  badge="Admin UI Shell"
-                  description="Configurable platform quotas and rate limits arrive in Phase 10."
-                />
-              }
-            />
+            <Route index element={<AdminDashboardPage />} />
+            <Route path="users" element={<AdminUsersPage />} />
+            <Route path="reports" element={<AdminReportsPage />} />
+            <Route path="logs" element={<AdminLogsPage />} />
+            <Route path="settings" element={<AdminSettingsPage />} />
           </Route>
         </Route>
       </Route>
