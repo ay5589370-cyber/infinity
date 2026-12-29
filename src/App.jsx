@@ -39,10 +39,8 @@ import {
 } from './features/social/pages/FollowListPage.jsx';
 import { FollowRequestsPage } from './features/social/pages/FollowRequestsPage.jsx';
 import { BlockedUsersPage } from './features/social/pages/BlockedUsersPage.jsx';
-import {
-  NotificationsPlaceholderPage,
-  StatusPlaceholderPage,
-} from './features/common/RoutePlaceholders.jsx';
+import { StatusPlaceholderPage } from './features/common/RoutePlaceholders.jsx';
+import { NotificationsPage } from './features/notifications/NotificationsPage.jsx';
 import { MessagesInboxPage } from './features/messaging/MessagesInboxPage.jsx';
 import { ConversationPage } from './features/messaging/ConversationPage.jsx';
 
@@ -88,7 +86,7 @@ export function AppRoutes() {
           <Route path={ROUTES.EXPLORE} element={<ExplorePage />} />
           <Route
             path={ROUTES.NOTIFICATIONS}
-            element={<NotificationsPlaceholderPage />}
+            element={<NotificationsPage />}
           />
           <Route path={ROUTES.PROFILE} element={<ProfilePage isOwn />} />
           <Route

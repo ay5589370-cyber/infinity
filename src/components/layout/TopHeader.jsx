@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bell, Compass, Shield } from 'lucide-react';
 import { ROUTES } from '../../config/constants.js';
 import { AuthContext } from '../../core/auth/useAuth.js';
+import { formatUnreadBadgeCount } from '../../features/notifications/notificationUtils.js';
 import { InfinityLogo } from '../ui/InfinityLogo.jsx';
 
 export function TopHeader({
@@ -10,9 +11,11 @@ export function TopHeader({
   showBack = false,
   backFallback = ROUTES.HOME,
   isMediaSurface = false,
+  unreadNotificationCount = 0,
 }) {
   const navigate = useNavigate();
   const isAdmin = Boolean(useContext(AuthContext)?.isAdmin);
+  const badgeText = formatUnreadBadgeCount(unreadNotificationCount);
 
   const handleBack = () => {
     if (window.history.length > 1) {
@@ -78,9 +81,17 @@ export function TopHeader({
             <Link
               to={ROUTES.NOTIFICATIONS}
               aria-label="Notifications"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
+              className="relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
             >
               <Bell className="h-5 w-5" aria-hidden="true" />
+              {badgeText && (
+                <span
+                  aria-label={`${badgeText} unread notifications`}
+                  className="absolute right-1.5 top-1.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-[10px] font-bold leading-4 text-white"
+                >
+                  {badgeText}
+                </span>
+              )}
             </Link>
           </div>
         )}

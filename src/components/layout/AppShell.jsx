@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { BottomNav } from './BottomNav.jsx';
 import { CreateActionSheet } from './CreateActionSheet.jsx';
 import { DesktopRail } from './DesktopRail.jsx';
 import { TopHeader } from './TopHeader.jsx';
 import { ROUTES } from '../../config/constants.js';
+import { AuthContext } from '../../core/auth/useAuth.js';
+import {
+  useNotificationsRealtime,
+  useUnreadNotificationCount,
+} from '../../features/notifications/useNotificationsRealtime.js';
 
 export function AppShell({
   showBottomNav = true,
@@ -17,6 +22,15 @@ export function AppShell({
   maxWidthClass = 'max-w-[560px]',
 }) {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const auth = useContext(AuthContext);
+  const userId = auth?.user?.id ?? null;
+
+  useNotificationsRealtime({ userId, enabled: Boolean(userId) });
+  const unreadQuery = useUnreadNotificationCount({
+    userId,
+    enabled: Boolean(userId),
+  });
+  const unreadNotificationCount = unreadQuery.data ?? 0;
 
   return (
     <div
@@ -31,7 +45,10 @@ export function AppShell({
       </a>
 
       {showDesktopRail && (
-        <DesktopRail onOpenCreate={() => setIsCreateOpen(true)} />
+        <DesktopRail
+          onOpenCreate={() => setIsCreateOpen(true)}
+          unreadNotificationCount={unreadNotificationCount}
+        />
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -41,6 +58,7 @@ export function AppShell({
             showBack={showBackHeader}
             backFallback={backFallback}
             isMediaSurface={isMediaSurface}
+            unreadNotificationCount={unreadNotificationCount}
           />
         )}
 

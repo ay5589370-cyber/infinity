@@ -17,6 +17,7 @@ import { useAuth } from '../../core/auth/useAuth.js';
 import { useTheme } from '../../core/theme/useTheme.js';
 import { authService } from '../../services/authService.js';
 import { profileService } from '../../services/profileService.js';
+import { NotificationPreferencesCard } from '../notifications/components/NotificationPreferencesCard.jsx';
 
 const THEME_OPTIONS = [
   { id: 'dark', label: 'Dark (Default)', icon: Moon },
@@ -220,6 +221,8 @@ export function SettingsPage() {
       </section>
 
       {/* Privacy & Activity */}
+      <NotificationPreferencesCard />
+
       <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-5">
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
           Privacy &amp; Activity

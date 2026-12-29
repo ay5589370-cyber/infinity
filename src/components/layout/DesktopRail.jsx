@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { ROUTES } from '../../config/constants.js';
 import { AuthContext } from '../../core/auth/useAuth.js';
+import { formatUnreadBadgeCount } from '../../features/notifications/notificationUtils.js';
 import { InfinityLogo } from '../ui/InfinityLogo.jsx';
 
 const DESKTOP_ITEMS = [
@@ -24,8 +25,9 @@ const DESKTOP_ITEMS = [
   { label: 'Profile', to: ROUTES.PROFILE, icon: User },
 ];
 
-export function DesktopRail({ onOpenCreate }) {
+export function DesktopRail({ onOpenCreate, unreadNotificationCount = 0 }) {
   const isAdmin = Boolean(useContext(AuthContext)?.isAdmin);
+  const badgeText = formatUnreadBadgeCount(unreadNotificationCount);
   const linkClass = ({ isActive }) =>
     `flex min-h-[44px] items-center justify-center gap-3 rounded-xl px-3 transition-colors lg:justify-start ${
       isActive
@@ -55,6 +57,7 @@ export function DesktopRail({ onOpenCreate }) {
         <nav aria-label="Desktop navigation links" className="space-y-1.5">
           {DESKTOP_ITEMS.map((item) => {
             const Icon = item.icon;
+            const showBadge = item.to === ROUTES.NOTIFICATIONS && Boolean(badgeText);
             return (
               <NavLink
                 key={item.to}
@@ -63,7 +66,17 @@ export function DesktopRail({ onOpenCreate }) {
                 aria-label={item.label}
                 className={linkClass}
               >
-                <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
+                <span className="relative inline-flex shrink-0">
+                  <Icon className="h-6 w-6 shrink-0" aria-hidden="true" />
+                  {showBadge && (
+                    <span
+                      aria-label={`${badgeText} unread notifications`}
+                      className="absolute -right-2 -top-1.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 text-[10px] font-bold leading-4 text-white"
+                    >
+                      {badgeText}
+                    </span>
+                  )}
+                </span>
                 <span className="hidden text-sm lg:inline">{item.label}</span>
               </NavLink>
             );
