@@ -291,8 +291,10 @@ describe('Phase 5 Stage 5C — ReelsFeedPage & ReelActionsDrawer UI', () => {
       'get_reels_feed',
       expect.objectContaining({ p_mode: 'feed' })
     );
-    expect(mockSupabase.rpc).toHaveBeenCalledWith('record_reel_view', {
-      p_reel_id: 'reel-1',
+    await waitFor(() => {
+      expect(mockSupabase.rpc).toHaveBeenCalledWith('record_reel_view', {
+        p_reel_id: 'reel-1',
+      });
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Trending' }));

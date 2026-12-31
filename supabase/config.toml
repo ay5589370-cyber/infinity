@@ -454,3 +454,15 @@ enabled = true
 verify_jwt = true
 import_map = "./functions/cleanup-expired-stories/deno.json"
 entrypoint = "./functions/cleanup-expired-stories/index.ts"
+
+[functions.delete-account]
+enabled = true
+verify_jwt = true
+import_map = "./functions/delete-account/deno.json"
+entrypoint = "./functions/delete-account/index.ts"
+
+[functions.cleanup-deleted-accounts]
+enabled = true
+verify_jwt = true
+import_map = "./functions/cleanup-deleted-accounts/deno.json"
+entrypoint = "./functions/cleanup-deleted-accounts/index.ts"

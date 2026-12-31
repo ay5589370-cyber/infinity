@@ -463,7 +463,7 @@ describe('Phase 7 — Complete Audio Integration', () => {
       expect(screen.getByText('Interstellar Space · John Bartmann')).toBeInTheDocument()
     );
     expect(screen.getByText('Original Audio')).toBeInTheDocument();
-    expect(instances).toHaveLength(1);
+    await waitFor(() => expect(instances).toHaveLength(1));
 
     // Unmute -> triggers audio sync setup cleanly
     await act(async () => {

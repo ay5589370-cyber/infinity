@@ -57,6 +57,10 @@ export function ConversationPage() {
   });
 
   const otherUserId = conversationQuery.data?.otherUser?.id ?? null;
+  const isDeletedParticipant = Boolean(
+    conversationQuery.data?.isDeletedParticipant ||
+      (conversationQuery.isSuccess && !otherUserId)
+  );
 
   const relationshipQuery = useQuery({
     queryKey: ['messaging', 'mutual-follow', conversationId, otherUserId],
@@ -69,9 +73,9 @@ export function ConversationPage() {
     relationshipQuery.data?.isFollowing && relationshipQuery.data?.isFollowedBy
   );
   const isReadOnlyConversation =
-    relationshipQuery.isSuccess && !isMutualFollow;
+    isDeletedParticipant || (relationshipQuery.isSuccess && !isMutualFollow);
   const isComposerDisabled =
-    isSending || relationshipQuery.isLoading || isReadOnlyConversation;
+    isSending || (!isDeletedParticipant && relationshipQuery.isLoading) || isReadOnlyConversation;
 
   const messagesQuery = useInfiniteQuery({
     queryKey: messagingKeys.messages(conversationId),
@@ -387,30 +391,46 @@ export function ConversationPage() {
     <div className="flex h-[calc(100dvh-8.5rem)] flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
       {/* Conversation Header */}
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-3">
-        <Link
-          to={`/u/${encodeURIComponent(otherUser.username)}`}
-          className="flex min-w-0 items-center gap-3 hover:opacity-90"
-        >
-          {otherAvatarUrl ? (
-            <img
-              src={otherAvatarUrl}
-              alt={otherUser.username}
-              className="h-10 w-10 shrink-0 rounded-full object-cover"
-            />
-          ) : (
+        {isDeletedParticipant ? (
+          <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)]/15 text-xs font-semibold text-[var(--accent-primary)]">
-              {otherInitial}
+              D
             </div>
-          )}
-          <div className="min-w-0">
-            <h1 className="truncate text-sm font-semibold text-[var(--text-primary)]">
-              {otherUser.full_name || otherUser.username}
-            </h1>
-            <p className="truncate text-xs text-[var(--text-muted)]">
-              @{otherUser.username}
-            </p>
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                Deleted user
+              </h1>
+              <p className="truncate text-xs text-[var(--text-muted)]">
+                Account deleted
+              </p>
+            </div>
           </div>
-        </Link>
+        ) : (
+          <Link
+            to={`/u/${encodeURIComponent(otherUser.username)}`}
+            className="flex min-w-0 items-center gap-3 hover:opacity-90"
+          >
+            {otherAvatarUrl ? (
+              <img
+                src={otherAvatarUrl}
+                alt={otherUser.username}
+                className="h-10 w-10 shrink-0 rounded-full object-cover"
+              />
+            ) : (
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)]/15 text-xs font-semibold text-[var(--accent-primary)]">
+                {otherInitial}
+              </div>
+            )}
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                {otherUser.full_name || otherUser.username}
+              </h1>
+              <p className="truncate text-xs text-[var(--text-muted)]">
+                @{otherUser.username}
+              </p>
+            </div>
+          </Link>
+        )}
       </header>
 
       {/* Scrollable Message History */}

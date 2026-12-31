@@ -193,6 +193,8 @@ export function ProfileMediaGrid({ targetUserId, activeTab, isOwn }) {
               <img
                 src={src}
                 alt={item.label}
+                loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             ) : (

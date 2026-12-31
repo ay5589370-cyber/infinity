@@ -215,6 +215,8 @@ export function NotificationsPage() {
                     <img
                       src={avatarUrl}
                       alt={item.actor_username}
+                      loading="lazy"
+                      decoding="async"
                       className="h-11 w-11 shrink-0 rounded-full object-cover"
                     />
                   ) : (

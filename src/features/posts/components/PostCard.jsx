@@ -165,6 +165,8 @@ export function PostCard({
             <img
               src={activeImgUrl}
               alt={post.caption || `Post by @${post.author_username}`}
+              loading="lazy"
+              decoding="async"
               className="h-full w-full object-cover"
             />
           ) : (

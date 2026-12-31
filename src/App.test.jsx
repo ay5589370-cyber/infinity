@@ -185,19 +185,23 @@ describe('Infinity Phase 1–2 Shell, Theme, Auth & Routing', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('hides mobile bottom nav on deep-linked /reels/:id and /messages/:id', () => {
+  it('hides mobile bottom nav on deep-linked /reels/:id and /messages/:id', async () => {
     const { unmount } = renderAtRoute('/reels/demo-1');
     expect(
       screen.queryByRole('navigation', { name: 'Primary mobile navigation' })
     ).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Back from Reel' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Back from Reel' })
+    ).toBeInTheDocument();
     unmount();
 
     renderAtRoute('/messages/thread-1');
     expect(
       screen.queryByRole('navigation', { name: 'Primary mobile navigation' })
     ).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Loading conversation')).toBeInTheDocument();
+    expect(
+      await screen.findByLabelText('Loading conversation')
+    ).toBeInTheDocument();
   });
 
   it('redirects unauthenticated protected navigation to /login?redirect=...', async () => {

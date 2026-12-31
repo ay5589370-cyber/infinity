@@ -122,7 +122,8 @@ export function MessagesInboxPage() {
               item.other_avatar_path,
               item.other_avatar_bucket
             );
-            const displayName = item.other_full_name || item.other_username;
+            const isDeletedUser = !item.other_user_id;
+            const displayName = item.other_full_name || item.other_username || 'Deleted user';
             const initial = (item.other_username?.[0] || 'U').toUpperCase();
             const unread = Number(item.unread_count || 0);
             const timestamp = formatInboxTimestamp(
@@ -144,7 +145,9 @@ export function MessagesInboxPage() {
                   {avatarUrl ? (
                     <img
                       src={avatarUrl}
-                      alt={item.other_username}
+                      alt={isDeletedUser ? 'Deleted user' : item.other_username}
+                      loading="lazy"
+                      decoding="async"
                       className="h-12 w-12 shrink-0 rounded-full object-cover"
                     />
                   ) : (
@@ -165,7 +168,7 @@ export function MessagesInboxPage() {
                         {displayName}
                       </p>
                       <span className="truncate text-xs text-[var(--text-muted)]">
-                        @{item.other_username}
+                        {isDeletedUser ? 'Account deleted' : `@${item.other_username}`}
                       </span>
                     </div>
                     <p

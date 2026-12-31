@@ -187,7 +187,11 @@ export function AdminReportsPage() {
                   <p>
                     Reporter:{' '}
                     <span className="font-medium text-[var(--text-primary)]">
-                      {report.reporter_username ? `@${report.reporter_username}` : report.reporter_id}
+                      {report.reporter_username
+                        ? report.reporter_id
+                          ? `@${report.reporter_username}`
+                          : report.reporter_username
+                        : report.reporter_id || 'Deleted user'}
                     </span>
                   </p>
                   {report.details && (

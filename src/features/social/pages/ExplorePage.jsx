@@ -289,7 +289,13 @@ export function ExplorePage() {
                       className="aspect-square overflow-hidden bg-black/40"
                     >
                       {src ? (
-                        <img src={src} alt={p.caption || 'Explore post'} className="h-full w-full object-cover" />
+                        <img
+                          src={src}
+                          alt={p.caption || 'Explore post'}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-full w-full object-cover"
+                        />
                       ) : (
                         <div className="flex h-full items-center justify-center text-[var(--text-secondary)]">
                           <Grid3X3 className="h-5 w-5" aria-hidden="true" />
@@ -319,7 +325,13 @@ export function ExplorePage() {
                     className="relative aspect-[9/16] overflow-hidden bg-black/40"
                   >
                     {src ? (
-                      <img src={src} alt={r.caption || 'Explore reel'} className="h-full w-full object-cover" />
+                      <img
+                        src={src}
+                        alt={r.caption || 'Explore reel'}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover"
+                      />
                     ) : (
                       <div className="flex h-full items-center justify-center text-[var(--text-secondary)]">
                         <Film className="h-5 w-5" aria-hidden="true" />

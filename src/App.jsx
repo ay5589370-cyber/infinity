@@ -18,31 +18,33 @@ import { ConfigErrorScreen } from './components/ui/ConfigErrorScreen.jsx';
 import { AppShell } from './components/layout/AppShell.jsx';
 import { PlaceholderPage } from './components/ui/PlaceholderPage.jsx';
 import { HomeFeedPage } from './features/posts/HomeFeedPage.jsx';
-import { PostDetailPage } from './features/posts/PostDetailPage.jsx';
-import { CreatePostPage } from './features/posts/CreatePostPage.jsx';
-import { ReelsFeedPage } from './features/reels/ReelsFeedPage.jsx';
-import { CreateReelPage } from './features/reels/CreateReelPage.jsx';
-import { CreateStoryPage } from './features/stories/CreateStoryPage.jsx';
 import { LoginPage } from './features/auth/LoginPage.jsx';
 import { SignupPage } from './features/auth/SignupPage.jsx';
-import { ForgotPasswordPage } from './features/auth/ForgotPasswordPage.jsx';
-import { ResetPasswordPage } from './features/auth/ResetPasswordPage.jsx';
-import { OnboardingPage } from './features/auth/OnboardingPage.jsx';
-import { SuspendedPage } from './features/auth/SuspendedPage.jsx';
-import { ProfilePage } from './features/profile/ProfilePage.jsx';
-import { EditProfilePage } from './features/profile/EditProfilePage.jsx';
-import { SettingsPage } from './features/settings/SettingsPage.jsx';
-import { ExplorePage } from './features/social/pages/ExplorePage.jsx';
-import {
-  FollowersPage,
-  FollowingPage,
-} from './features/social/pages/FollowListPage.jsx';
-import { FollowRequestsPage } from './features/social/pages/FollowRequestsPage.jsx';
-import { BlockedUsersPage } from './features/social/pages/BlockedUsersPage.jsx';
-import { StatusPlaceholderPage } from './features/common/RoutePlaceholders.jsx';
-import { NotificationsPage } from './features/notifications/NotificationsPage.jsx';
-import { MessagesInboxPage } from './features/messaging/MessagesInboxPage.jsx';
-import { ConversationPage } from './features/messaging/ConversationPage.jsx';
+
+const lazyNamed = (loader, exportName) =>
+  lazy(() => loader().then((m) => ({ default: m[exportName] })));
+
+const PostDetailPage = lazyNamed(() => import('./features/posts/PostDetailPage.jsx'), 'PostDetailPage');
+const CreatePostPage = lazyNamed(() => import('./features/posts/CreatePostPage.jsx'), 'CreatePostPage');
+const ReelsFeedPage = lazyNamed(() => import('./features/reels/ReelsFeedPage.jsx'), 'ReelsFeedPage');
+const CreateReelPage = lazyNamed(() => import('./features/reels/CreateReelPage.jsx'), 'CreateReelPage');
+const CreateStoryPage = lazyNamed(() => import('./features/stories/CreateStoryPage.jsx'), 'CreateStoryPage');
+const ForgotPasswordPage = lazyNamed(() => import('./features/auth/ForgotPasswordPage.jsx'), 'ForgotPasswordPage');
+const ResetPasswordPage = lazyNamed(() => import('./features/auth/ResetPasswordPage.jsx'), 'ResetPasswordPage');
+const OnboardingPage = lazyNamed(() => import('./features/auth/OnboardingPage.jsx'), 'OnboardingPage');
+const SuspendedPage = lazyNamed(() => import('./features/auth/SuspendedPage.jsx'), 'SuspendedPage');
+const ProfilePage = lazyNamed(() => import('./features/profile/ProfilePage.jsx'), 'ProfilePage');
+const EditProfilePage = lazyNamed(() => import('./features/profile/EditProfilePage.jsx'), 'EditProfilePage');
+const SettingsPage = lazyNamed(() => import('./features/settings/SettingsPage.jsx'), 'SettingsPage');
+const ExplorePage = lazyNamed(() => import('./features/social/pages/ExplorePage.jsx'), 'ExplorePage');
+const FollowersPage = lazyNamed(() => import('./features/social/pages/FollowListPage.jsx'), 'FollowersPage');
+const FollowingPage = lazyNamed(() => import('./features/social/pages/FollowListPage.jsx'), 'FollowingPage');
+const FollowRequestsPage = lazyNamed(() => import('./features/social/pages/FollowRequestsPage.jsx'), 'FollowRequestsPage');
+const BlockedUsersPage = lazyNamed(() => import('./features/social/pages/BlockedUsersPage.jsx'), 'BlockedUsersPage');
+const StatusPlaceholderPage = lazyNamed(() => import('./features/common/RoutePlaceholders.jsx'), 'StatusPlaceholderPage');
+const NotificationsPage = lazyNamed(() => import('./features/notifications/NotificationsPage.jsx'), 'NotificationsPage');
+const MessagesInboxPage = lazyNamed(() => import('./features/messaging/MessagesInboxPage.jsx'), 'MessagesInboxPage');
+const ConversationPage = lazyNamed(() => import('./features/messaging/ConversationPage.jsx'), 'ConversationPage');
 
 const AdminLayout = lazy(() =>
   import('./features/admin/AdminPlaceholderLayout.jsx').then((m) => ({
@@ -75,9 +77,28 @@ const AdminSettingsPage = lazy(() =>
   }))
 );
 
+function RouteLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-[50dvh] items-center justify-center bg-[var(--bg-primary)] px-4 py-8 text-sm text-[var(--text-secondary)]"
+    >
+      <div className="flex items-center gap-2.5">
+        <span
+          className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--border-subtle)] border-t-[var(--accent-primary)]"
+          aria-hidden="true"
+        />
+        <span>Loading...</span>
+      </div>
+    </div>
+  );
+}
+
 export function AppRoutes() {
   return (
-    <Routes>
+    <Suspense fallback={<RouteLoadingFallback />}>
+      <Routes>
       {/* Guest-only auth routes */}
       <Route element={<GuestOnlyRoute />}>
         <Route path={ROUTES.LOGIN} element={<LoginPage />} />
@@ -328,7 +349,8 @@ export function AppRoutes() {
           />
         }
       />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }
 

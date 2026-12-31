@@ -210,6 +210,21 @@ export const messagingService = {
     const otherUserId =
       conv.participant_low === currentUserId ? conv.participant_high : conv.participant_low;
 
+    if (!otherUserId) {
+      return {
+        ...conv,
+        isDeletedParticipant: true,
+        otherUser: {
+          id: null,
+          username: 'Deleted user',
+          full_name: 'Deleted user',
+          avatar_bucket: null,
+          avatar_path: null,
+          account_status: 'deleted',
+        },
+      };
+    }
+
     const { data: otherProfile, error: profErr } = await client
       .from('profiles')
       .select('id, username, full_name, avatar_bucket, avatar_path, account_status')
